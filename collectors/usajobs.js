@@ -8,6 +8,7 @@ import { normalizeUsajobs } from "./normalize/normalizeUsajobs.js";
 import searches from "./config/usajobsSearches.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
+import { saveJobs as saveJobRows } from "../processors/saveJobs.js";
 
 dotenv.config({ path: ".env" });
 
@@ -72,21 +73,11 @@ const stats = {
 // SAVE JOBS
 // =============================================
 
+// Shared saver: on a database statement timeout it splits the batch and
+// retries instead of losing all of it (Jobicy lost 175 of 175 on 2026-12-11).
 async function saveJobs(jobs) {
   if (!jobs.length) return;
-  const CHUNK = Number(process.env.SAVE_CHUNK || 200);
-  for (let i = 0; i < jobs.length; i += CHUNK) {
-    const batch = jobs.slice(i, i + CHUNK);
-    const { error } = await supabase
-      .from("jobs")
-      .upsert(batch, { onConflict: "source,source_job_id" });
-    if (error) {
-      stats.failed += batch.length;
-      console.error(`❌ batch of ${batch.length} failed: ${error.message}`);
-      continue;
-    }
-    stats.saved += batch.length;
-  }
+  await saveJobRows(jobs, stats, { dedupe: false });
 }
 
 // =============================================

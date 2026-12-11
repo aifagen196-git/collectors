@@ -9,6 +9,7 @@ import companies from "./config/jobviteCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
 import { deactivateWhere } from "../processors/saveJobs.js";
+import { saveJobs as saveJobRows } from "../processors/saveJobs.js";
 
 dotenv.config({ path: ".env" });
 
@@ -44,21 +45,11 @@ const stats = {
 // SAVE JOB
 // =============================================
 
+// Shared saver: on a database statement timeout it splits the batch and
+// retries instead of losing all of it (Jobicy lost 175 of 175 on 2026-12-11).
 async function saveJobs(jobs) {
   if (!jobs.length) return;
-  const CHUNK = 500;
-  for (let i = 0; i < jobs.length; i += CHUNK) {
-    const batch = jobs.slice(i, i + CHUNK);
-    const { error } = await supabase
-      .from("jobs")
-      .upsert(batch, { onConflict: "source,source_job_id" });
-    if (error) {
-      stats.failed += batch.length;
-      console.error(`❌ batch of ${batch.length} failed: ${error.message}`);
-      continue;
-    }
-    stats.saved += batch.length;
-  }
+  await saveJobRows(jobs, stats, { dedupe: false });
 }
 
 // =============================================
@@ -97,6 +88,34 @@ async function fetchCompanyJobIds(company) {
 // =============================================
 
 /**
+ * Some career sites (Nutanix, since 2026-12) leave the JSON-LD out of the job
+ * page. The visible page still has the title (h2.jv-header), a meta line
+ * "Department | City, Country | Req.Num.: 123" and the description, so build
+ * the same JobPosting shape from those. Returns null when even that is absent.
+ */
+export function ldFromHtml(html, jobId) {
+  const text = (s) =>
+    s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const title = html.match(/<h2 class="jv-header">([\s\S]*?)<\/h2>/);
+  const desc = html.match(/<div class="jv-job-detail-description"[^>]*>([\s\S]*?)<div class="jv-job-detail-bottom-actions"/);
+  if (!title || !desc) return null;
+
+  const meta = html.match(/<p class="jv-job-detail-meta">([\s\S]*?)<\/p>/);
+  const parts = meta
+    ? meta[1].split(/<span class=['"]jv-inline-separator['"]><\/span>/).map(text).filter(Boolean)
+    : [];
+  // First part is the department; "Req.Num.: …" is the requisition number.
+  const places = parts.slice(1).filter((p) => !/^req\.?\s*num/i.test(p));
+
+  return {
+    title: text(title[1]),
+    description: desc[1].replace(/<!--[\s\S]*?-->/g, ""),
+    identifier: jobId,
+    jobLocation: places.map((p) => ({ address: { addressLocality: p } })),
+  };
+}
+
+/**
  * Each job detail page embeds a full schema.org JobPosting as JSON-LD in a
  * <script type="application/ld+json"> tag -- parsed directly instead of
  * scraping the visible HTML.
@@ -113,9 +132,11 @@ async function fetchJobDetail(company, jobId) {
     const match = data.match(
       /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
     );
-    if (!match) return null;
-
-    const ld = JSON.parse(match[1]);
+    const ld = match ? JSON.parse(match[1]) : ldFromHtml(data, jobId);
+    if (!ld) {
+      console.error(`❌ No job data on ${company}/${jobId}`);
+      return null;
+    }
     return { ld, applyUrl: url };
   } catch (err) {
     console.error(`❌ Failed details ${company}/${jobId}`);

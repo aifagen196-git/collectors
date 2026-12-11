@@ -281,12 +281,21 @@ async function fetchAllListings(tenantBase) {
 // FETCH JOB DETAILS
 // =============================================
 
-async function fetchJobDetails(tenantBase, externalPath) {
+// Workday answers bursts with 429/5xx now and then (169 detail pages lost on
+// 2026-12-11, spread over many tenants). Retry those twice with a pause; a
+// 404 (posting just closed) is final.
+async function fetchJobDetails(tenantBase, externalPath, attempt = 0) {
   try {
-    const response = await axios.get(`${tenantBase}${externalPath}`);
+    const response = await axios.get(`${tenantBase}${externalPath}`, { timeout: 20000 });
     return response.data;
   } catch (err) {
-    console.error(`❌ Failed details ${externalPath}`);
+    const status = err.response?.status;
+    const transient = !status || status === 429 || status >= 500;
+    if (transient && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1) + Math.random() * 1000));
+      return fetchJobDetails(tenantBase, externalPath, attempt + 1);
+    }
+    console.error(`❌ Failed details ${externalPath} (${status || err.code || err.message})`);
     return null;
   }
 }
