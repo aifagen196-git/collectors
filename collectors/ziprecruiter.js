@@ -12,7 +12,7 @@
 // header. Run `npm run ziprecruiter` once you have a key and sanity-check a
 // handful of saved rows before trusting this at scale.
 
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import { runCollector } from "./runtime.js";
 import { saveJobs, deactivateStale } from "../processors/saveJobs.js";
 import normalizeZipRecruiter from "../processors/normalizeZipRecruiter.js";

@@ -1,4 +1,4 @@
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import { getSupabase, runCollector } from "./runtime.js";
 import { normalizeJob } from "../processors/normalizeJobs.js";
 import companies from "../config/greenhouseCompanies.js";

@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import withRetry from "./retry.js";
 import normalizeCompany from "./companyNormalizer.js";
 

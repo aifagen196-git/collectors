@@ -1,4 +1,4 @@
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import { getSupabase, runCollector } from "./runtime.js";
 import { normalizeAshby } from "../processors/normalizeAshby.js";
 import companies from "../config/ashbyCompanies.js";

@@ -1,4 +1,4 @@
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import { runCollector } from "./runtime.js";
 import { normalizeSmartRecruiters } from "../processors/normalizeSmartRecruiters.js";
 import companies from "../config/smartrecruitersCompanies.js";

@@ -1,4 +1,4 @@
-import httpClient from "../utils/httpClient.js";
+import { apiClient as httpClient } from "../utils/httpClient.js";
 import { getSupabase, runCollector } from "./runtime.js";
 import { normalizeLever } from "../processors/normalizeLever.js";
 import companies from "../config/leverCompanies.js";
