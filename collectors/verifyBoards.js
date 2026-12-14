@@ -30,7 +30,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = path.join(dir, "config");
 const ROOT_CONFIG_DIR = path.join(dir, "..", "config");
 const CONCURRENCY = Number(process.env.VERIFY_CONCURRENCY || 8);
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 
 const http = axios.create({ timeout: 15000, validateStatus: null, headers: { "User-Agent": UA } });
 

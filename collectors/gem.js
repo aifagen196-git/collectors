@@ -18,7 +18,7 @@ import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
 // that leave a board are hidden at the end.
 
 const API = "https://api.gem.com/job_board/v0";
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 
 const stats = {
   companies: 0,

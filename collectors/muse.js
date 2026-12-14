@@ -88,7 +88,7 @@ async function fetchPage(category, page) {
   const { data } = await axios.get("https://www.themuse.com/api/public/jobs", {
     timeout: 20000,
     params,
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   return {
     results: data?.results || [],

@@ -41,7 +41,7 @@ const CAREERJET_API_KEY = process.env.CAREERJET_API_KEY;
 const CAREERJET_LOCALE = process.env.CAREERJET_LOCALE || "en_US";
 const CAREERJET_LOCATION = process.env.CAREERJET_LOCATION || "United States";
 const CAREERJET_USER_IP = process.env.CAREERJET_USER_IP || "127.0.0.1";
-const CAREERJET_USER_AGENT = process.env.CAREERJET_USER_AGENT || "aifagen-collector/1.0";
+const CAREERJET_USER_AGENT = process.env.CAREERJET_USER_AGENT || "job-collector/1.0";
 
 const SCRAPE_LAST_HOURS = Number(process.env.SCRAPE_LAST_HOURS || 24);
 const PAGE_SIZE = Number(process.env.CAREERJET_PAGE_SIZE || 50); // API max is 100

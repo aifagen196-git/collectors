@@ -15,7 +15,7 @@ import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
 // that are no longer in the sitemap.
 
 const SITEMAP = "https://remotelanders.com/sitemaps/jobs.xml";
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 const REQUEST_DELAY_MS = Number(process.env.REMOTELANDERS_DELAY_MS || 1000);
 const MAX_NEW_PER_RUN = Number(process.env.REMOTELANDERS_MAX_NEW || 300);
 

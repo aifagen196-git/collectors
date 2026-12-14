@@ -23,7 +23,7 @@ const FEEDS = [
   "remote-product-jobs",
 ].map((c) => `https://weworkremotely.com/categories/${c}.rss`);
 
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 
 const stats = {
   feedsFailed: 0,

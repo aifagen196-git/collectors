@@ -106,7 +106,7 @@ async function fetchLatestThreadId() {
   const { data } = await axios.get("https://hn.algolia.com/api/v1/search_by_date", {
     timeout: 20000,
     params: { tags: "story,author_whoishiring", hitsPerPage: 10 },
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   const hit = (data?.hits || []).find((h) => /^ask hn: who is hiring\?/i.test(h.title || ""));
   return hit || null;
@@ -115,7 +115,7 @@ async function fetchLatestThreadId() {
 async function fetchThread(id) {
   const { data } = await axios.get(`https://hn.algolia.com/api/v1/items/${id}`, {
     timeout: 30000,
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   return data?.children || [];
 }

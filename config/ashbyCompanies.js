@@ -167,6 +167,7 @@ const companies = [
   "counsel", // 6
   "coursecareers", // 2
   "craftdocs", // 0
+  "cribl", // moved from Greenhouse 2026-12 (68 jobs listed)
   "crusoe", // 125
   "cube", // 1
   "cuesta-partners", // 3

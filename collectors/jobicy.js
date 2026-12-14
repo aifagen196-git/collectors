@@ -79,7 +79,7 @@ async function fetchSearch(tag) {
   const { data } = await axios.get("https://jobicy.com/api/v2/remote-jobs", {
     timeout: 20000,
     params: { tag, geo: "usa", count: RESULTS_PER_SEARCH },
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   return data?.jobs || [];
 }

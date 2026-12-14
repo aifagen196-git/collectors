@@ -78,7 +78,7 @@ async function fetchSearch(search) {
   const { data } = await axios.get("https://remotive.com/api/remote-jobs", {
     timeout: 20000,
     params: { search },
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   return data?.jobs || [];
 }

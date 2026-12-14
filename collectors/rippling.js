@@ -15,7 +15,7 @@ import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
 // re-saved each run, and jobs that leave a board are hidden at the end.
 
 const API = "https://api.rippling.com/platform/api/ats/v1/board";
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 const DETAIL_CONCURRENCY = Number(process.env.RIPPLING_CONCURRENCY || 4);
 
 const stats = {

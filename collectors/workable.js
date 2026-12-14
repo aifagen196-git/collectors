@@ -24,7 +24,7 @@ import { saveJobs, deactivateStale } from "../processors/saveJobs.js";
 // returned for STALE_HOURS are hidden.
 
 const API = "https://jobs.workable.com/api/v1/jobs";
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 const DELAY_MS = Number(process.env.WORKABLE_DELAY_MS || 1500);
 const PAGE_BUDGET = Number(process.env.WORKABLE_PAGE_BUDGET || 250); // 20 jobs a page
 const MAX_PAGES = Math.ceil(PAGE_BUDGET / targetDomains.length);

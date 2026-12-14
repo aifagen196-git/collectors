@@ -77,7 +77,7 @@ async function fetchPage(search, page) {
   const { data } = await axios.get("https://www.arbeitnow.com/api/job-board-api", {
     timeout: 20000,
     params: { search, page },
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; AIFAGenBot/1.0)" },
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
   });
   return {
     jobs: data?.data || [],

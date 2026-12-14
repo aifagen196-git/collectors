@@ -148,6 +148,65 @@ async function updateIdsWithSplit(sb, ids) {
   return { done: 0, error: error.message };
 }
 
+// A board counts as gone once it has failed in this many runs spread over at
+// least this many days. One bad day (Ashby's Dapster 404'd on 2026-12-11 and
+// answered the next day) never qualifies; a company that left the ATS (Cribl
+// on Greenhouse) does after a week.
+const BOARD_GONE_DAYS = Number(process.env.BOARD_GONE_DAYS || 7);
+const BOARD_GONE_RUNS = Number(process.env.BOARD_GONE_RUNS || 3);
+
+/**
+ * Record this run's failed boards in collector_board_failures (migration
+ * 0045), clear boards that answered, and return the failed boards that now
+ * count as gone. Any database problem (e.g. the table isn't there yet) just
+ * returns an empty set, which keeps the old behaviour.
+ */
+async function trackBoardFailures(sb, source, failedNow) {
+  const gone = new Set();
+  try {
+    const { data: rows, error } = await sb
+      .from("collector_board_failures")
+      .select("company, first_failed_at, fails")
+      .eq("source", source);
+    if (error) throw error;
+    const known = new Map(rows.map((r) => [r.company, r]));
+    const now = new Date();
+    const cutoff = now.getTime() - BOARD_GONE_DAYS * 864e5;
+
+    const upserts = [...failedNow].map((company) => {
+      const prev = known.get(company);
+      const row = {
+        source,
+        company,
+        first_failed_at: prev?.first_failed_at || now.toISOString(),
+        last_failed_at: now.toISOString(),
+        fails: (prev?.fails || 0) + 1,
+      };
+      if (new Date(row.first_failed_at).getTime() <= cutoff && row.fails >= BOARD_GONE_RUNS) gone.add(company);
+      return row;
+    });
+    for (let i = 0; i < upserts.length; i += 200) {
+      const { error: upErr } = await sb.from("collector_board_failures").upsert(upserts.slice(i, i + 200));
+      if (upErr) throw upErr;
+    }
+
+    // Boards that answered this run are healthy again.
+    const recovered = rows.map((r) => r.company).filter((c) => !failedNow.has(c));
+    for (let i = 0; i < recovered.length; i += 100) {
+      const { error: delErr } = await sb
+        .from("collector_board_failures")
+        .delete()
+        .eq("source", source)
+        .in("company", recovered.slice(i, i + 100));
+      if (delErr) throw delErr;
+    }
+  } catch (err) {
+    console.error(`⚠ Board failure tracking unavailable for ${source}: ${err.message}`);
+    return new Set();
+  }
+  return gone;
+}
+
 /**
  * Hide this source's live jobs that are no longer listed on their board.
  *
@@ -178,6 +237,14 @@ export async function deactivateMissing(source, listedIds, skipCompanies = new S
   // listed is never hidden.
 
   const sb = getSupabase();
+
+  // Boards that failed this run keep their jobs, unless they have been
+  // failing long enough to count as gone (see trackBoardFailures).
+  const gone = await trackBoardFailures(sb, source, skipCompanies);
+  if (gone.size) {
+    console.log(`🪦 ${gone.size} ${source} board(s) failing for ${BOARD_GONE_DAYS}+ days, hiding their jobs: ${[...gone].join(", ")}`);
+    skipCompanies = new Set([...skipCompanies].filter((c) => !gone.has(c)));
+  }
   const live = [];
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {

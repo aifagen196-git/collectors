@@ -15,7 +15,7 @@ import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
 // Only US IT jobs get a detail fetch. Jobs that leave the listing are hidden.
 
 const BASE = "https://jobs.sap.com";
-const UA = "AIFAGenJobCollector/1.0 (+https://aifagenlabs.com)";
+const UA = "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 const PAGE_SIZE = 24;
 const MAX_PAGES = 100;
 const DELAY_MS = Number(process.env.SAP_DELAY_MS || 1000);

@@ -209,7 +209,6 @@ const companies = [
   "credible", // 6
   "cresta", // 19
   "crexi", // 8
-  "cribl", // 22
   "crowdbotics", // 0
   "crunchyroll", // 22
   "css", // 1
