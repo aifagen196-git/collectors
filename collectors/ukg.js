@@ -31,7 +31,7 @@ const PAGE_SIZE = 50;
 const DETAIL_CONCURRENCY = Number(process.env.DETAIL_CONCURRENCY || 5);
 
 const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+  "Mozilla/5.0 (compatible; JobCollectorBot/1.0)";
 
 // =============================================
 // STATS

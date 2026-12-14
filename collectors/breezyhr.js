@@ -64,9 +64,9 @@ async function saveJobs(jobs) {
 /**
  * Breezy HR exposes a public, unauthenticated JSON feed for published jobs
  * at https://{company}.breezy.hr/json?verbose=true (verbose adds the HTML
- * description). Breezy's CDN returns a CloudFront 403 error page for
- * requests without a browser-like User-Agent, even on slugs that exist, so
- * one is set explicitly here.
+ * description). Breezy's CDN once returned a CloudFront 403 for requests
+ * without a User-Agent at all, so one is always set. A plain bot name is
+ * enough: checked 2026-12-15, it gets the same feed a browser does.
  */
 async function fetchCompanyJobs(company) {
   try {
@@ -78,7 +78,7 @@ async function fetchCompanyJobs(company) {
       headers: {
         Accept: "application/json",
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+          "Mozilla/5.0 (compatible; JobCollectorBot/1.0)",
       },
     });
 
