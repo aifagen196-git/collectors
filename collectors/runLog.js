@@ -24,10 +24,13 @@ function client() {
   return supabase;
 }
 
+// Each count stands alone: the created_at one has no index and can time out
+// on a big source under load (Ashby, 2026-12-14), and that used to throw away
+// the saved count as well, leaving the admin page with an empty run.
 async function countSavedSince(db, source, since) {
-  try {
-    const iso = since.toISOString();
-    const count = async (column) => {
+  const iso = since.toISOString();
+  const count = async (column) => {
+    try {
       const { count: n, error } = await db
         .from("jobs")
         .select("id", { count: "exact", head: true })
@@ -35,12 +38,14 @@ async function countSavedSince(db, source, since) {
         .gte(column, iso);
       if (error) throw error;
       return n ?? 0;
-    };
-    return { saved: await count("last_seen"), created: await count("created_at") };
-  } catch (err) {
-    console.error(`⚠ collector_runs: couldn't count saved jobs for ${source}: ${err.message}`);
-    return null;
-  }
+    } catch (err) {
+      console.error(`⚠ collector_runs: couldn't count ${column} for ${source}: ${err.message}`);
+      return null;
+    }
+  };
+  const saved = await count("last_seen");
+  const created = await count("created_at");
+  return saved == null && created == null ? null : { saved, created };
 }
 
 /**
