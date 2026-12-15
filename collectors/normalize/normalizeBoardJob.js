@@ -21,6 +21,9 @@ export function cleanDescription(html = "") {
     .trim();
 }
 
+// The most the other collectors store; the database has a hard size limit.
+const MAX_DESCRIPTION = 5000;
+
 export const STATE_CODES = {
   alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO",
   connecticut: "CT", delaware: "DE", "district of columbia": "DC", florida: "FL", georgia: "GA",
@@ -85,7 +88,7 @@ export async function normalizeBoardJob(j) {
     location: j.location || "United States",
     employment_type: employmentType(j.employment, j.employmentFallback || "Full Time"),
     salary: j.salary ?? null,
-    description,
+    description: description.slice(0, MAX_DESCRIPTION),
     source: j.source,
     source_job_id: String(j.id),
     apply_url: j.url,
