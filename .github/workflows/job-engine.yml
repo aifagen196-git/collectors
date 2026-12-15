@@ -34,7 +34,9 @@ name: job-engine collectors
 # Jobvite, Recruitee, Pinpoint, Personio, Remotive, Kforce, BambooHR, UKG,
 # Avature, iCIMS, JazzHR, Oracle, SAP, BuiltIn, DailyRemote, PostJobFree,
 # RemoteOK, Web3Career, WorkingNomads, Jobicy, Jobvertise, Arbeitnow,
-# Rippling, RemoteLanders, AuthenticJobs, Gem) also need no secrets and are
+# Rippling, RemoteLanders, AuthenticJobs, Gem, Phenom — TEKsystems, Actalent,
+# ICF, Conduent, MITRE — and PrimeVendors — Apex Systems, Randstad, Wipro,
+# Capgemini, NTT DATA) also need no secrets and are
 # folded into `npm run all` via `npm run all-new-free`. Workday runs as its
 # own step below. Off the schedule (2026-11-10): Muse (public API shut down),
 # HiringCafe (Cloudflare challenge; robots.txt disallows its search pages),

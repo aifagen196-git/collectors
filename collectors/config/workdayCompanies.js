@@ -130,6 +130,8 @@ const companies = [
   { company: "aig", host: "wd1", siteId: "aig", name: "AIG" }, // ~390, 6/100
   { company: "iqvia", host: "wd1", siteId: "IQVIA", name: "IQVIA" }, // ~1,930, 6/100
   { company: "gartner", host: "wd5", siteId: "EXT", name: "Gartner" }, // ~801, 5/100
+  // Added 2026-12-15 (IT services prime; found from its careers page).
+  { company: "genpact", host: "wd108", siteId: "External_Careers", name: "Genpact" }, // ~1,996, 6/100
 ];
 
 export default companies;

@@ -41,7 +41,11 @@ async function verify(entry) {
           SkippedSkills: [],
         },
       },
-      { timeout: 15000, headers: { "Content-Type": "application/json" } },
+      {
+        timeout: 15000,
+        // UKG answers 403 to a request with no User-Agent.
+        headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (compatible; JobCollectorBot/1.0)" },
+      },
     );
 
     if (!Array.isArray(data?.opportunities)) {

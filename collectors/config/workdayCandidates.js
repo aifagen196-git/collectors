@@ -48,7 +48,6 @@ const candidates = [
   { company: "pwc", host: "wd3", siteId: "Global_Experienced_Careers" },
   { company: "dxctechnology", host: "wd1", siteId: "DXCJobs" },
   { company: "cognizant", host: "wd1", siteId: "Cognizant" },
-  { company: "genpact", host: "wd1", siteId: "Genpact" },
   { company: "cgi", host: "wd3", siteId: "External" },
   { company: "unisys", host: "wd5", siteId: "External" },
   // Defense / government IT
@@ -127,6 +126,13 @@ const candidates = [
   { company: "conocophillips", host: "wd1", siteId: "ConocoPhillips" },
   { company: "duke-energy", host: "wd1", siteId: "search" },
   { company: "blueorigin", host: "wd5", siteId: "BlueOrigin" },
+  // Found 2026-12-15 from each firm's own careers page (exact host and
+  // siteId); not yet measured because Workday was rate-limiting that day.
+  { company: "guidehouse", host: "wd1", siteId: "External" },
+  { company: "cnx", host: "wd1", siteId: "external_global" }, // Concentrix
+  { company: "rackspace", host: "wd1", siteId: "External" },
+  { company: "optiv", host: "wd5", siteId: "Optiv_Careers" },
+  { company: "ntrs", host: "wd1", siteId: "northerntrust" }, // Northern Trust
 ];
 
 export default candidates;

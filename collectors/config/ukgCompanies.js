@@ -32,6 +32,13 @@ const companies = [
     companyCode: "fra1008",
     boardGuid: "a2c01f70-5455-0bf5-510b-7d25ebd4336c",
   },
+  // Presidio (IT solutions provider; ~137 jobs, mostly IT). Found from its
+  // careers page 2026-12-15.
+  {
+    company: "Presidio",
+    companyCode: "PRE1019PRSD",
+    boardGuid: "4c05f321-903e-43d5-a4c0-5d9dd55dc34d",
+  },
 ];
 
 export default companies;
