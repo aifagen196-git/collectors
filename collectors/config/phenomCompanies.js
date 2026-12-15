@@ -190,6 +190,18 @@ const companies = [
     refNum: "ABLAUS",
     country: "United States", // ~970, 175 IT
   },
+  { company: "Arrow Electronics", base: "https://careers.arrow.com/us/en", refNum: "ARELUS", country: "United States of America" }, // 38 IT
+  { company: "Chewy", base: "https://careers.chewy.com/us/en", refNum: "CHINUS", country: "United States of America" }, // 38 IT
+  { company: "Corning", base: "https://careers.corning.com/us/en", refNum: "CUWCUPUS", country: "United States" }, // 105 IT
+  { company: "DuPont", base: "https://careers.dupont.com/us/en", refNum: "DUPOUS", country: "United States of America" }, // 17 IT
+  { company: "Freddie Mac", base: "https://careers.freddiemac.com/us/en", refNum: "FRMAUS", country: "United States of America" }, // 23 IT
+  { company: "Honda", base: "https://careers.honda.com/us/en", refNum: "AHMAHMUS", country: "United States" }, // 52 IT
+  { company: "HUB International", base: "https://careers.hubinternational.com/us/en", refNum: "HULHICUS", country: "United States of America" }, // 19 IT
+  { company: "IDEXX", base: "https://careers.idexx.com/us/en", refNum: "IDEXUS", country: "United States of America" }, // 32 IT
+  { company: "Mastercard", base: "https://careers.mastercard.com/us/en", refNum: "MASRUS", country: "United States of America" }, // 39 IT
+  { company: "Pacific Life", base: "https://careers.pacificlife.com/us/en", refNum: "PLBPLAUS", country: "United States of America" }, // 20 IT
+  { company: "Ecolab", base: "https://jobs.ecolab.com/us/en", refNum: "EIYEIEUS", country: "United States of America" }, // 52 IT
+  { company: "Marsh McLennan", base: "https://careers.marsh.com/us/en", refNum: "MAMCGLOBAL", country: "United States of America" }, // 34 IT
 ];
 
 export default companies;

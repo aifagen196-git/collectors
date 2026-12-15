@@ -28,6 +28,8 @@ const companies = [
   { company: "Garmin", host: "careers.garmin.com" }, // 420, 239 US IT
   { company: "S&P Global", host: "careers.spglobal.com" }, // 376, 36 US IT
   { company: "Exelon", host: "careers.exeloncorp.com" }, // 113, 42 US IT
+  { company: "Keysight", host: "careers.keysight.com" }, // 787, 131 US IT
+  { company: "Aon", host: "jobs.aon.com" }, // 1,002, 19 US IT
   { company: "State Farm", host: "jobs.statefarm.com" }, // 235, 17 US IT
 ];
 

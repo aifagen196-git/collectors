@@ -26,6 +26,7 @@ const US_PLACE = new RegExp(
 
 const sites = companies.map(({ company, host, domain, mostlyUs }) => ({
   company,
+  group: "eightfold",
   list: () =>
     listSitemapIndex(`https://${host}/careers/sitemap_index.xml?domain=${domain}`, (url) => {
       const m = new URL(url).pathname.match(/^\/careers\/job\/(\d+)-([^/]+)$/);
@@ -36,7 +37,16 @@ const sites = companies.map(({ company, host, domain, mostlyUs }) => ({
   normalize: ldRow(SOURCE, company),
 }));
 
-const run = () => runBoards({ source: SOURCE, sites, parallel: 6, dryRun: DRY_RUN });
+// Every Eightfold customer sits behind the same front door, which refused us
+// (403 on all of them) after ~200 pages read six sites at a time
+// (2026-12-15). So: one site at a time, slowly, with one cap for all of them,
+// in random order so each gets its turn.
+const run = () =>
+  runBoards({
+    source: SOURCE,
+    sites: sites.map((s) => [Math.random(), s]).sort((a, b) => a[0] - b[0]).map(([, s]) => s),
+    siteBudget: 25, groupBudget: 150, delayMs: 2500, dryRun: DRY_RUN,
+  });
 
 const entrypoint = process.argv[1];
 if (entrypoint && import.meta.url === pathToFileURL(path.resolve(entrypoint)).href) {

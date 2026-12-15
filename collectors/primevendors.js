@@ -12,7 +12,8 @@
 //   Peraton        job sitemap (all US), JSON-LD JobPosting
 //   L3Harris       sitemap, JSON-LD JobPosting
 //   GDIT           sitemap, JSON-LD JobPosting
-//   EY             SuccessFactors sitemap, microdata job page
+//   EY, Leonardo DRS, Teradyne, Lincoln Financial
+//                  SuccessFactors sitemap, microdata job page
 //   Wipro          SuccessFactors sitemap, microdata job page
 //   Capgemini      SuccessFactors sitemap, microdata job page
 //   NTT DATA       SuccessFactors search page, microdata job page
@@ -331,35 +332,33 @@ const wipro = {
   normalize: sfNormalize("wipro", "Wipro"),
 };
 
-const capgemini = {
-  company: "Capgemini",
-  // /job/Chicago%2C-IL-Teamcenter-Solution-Architect-IL-60290/1458215933/
-  list: () =>
-    listSitemap("https://careers.capgemini.com/sitemap.xml", (url) => {
-      const m = url.match(SF_JOB);
-      if (!m || !/-[A-Z]{2}-\d{5}$/.test(m[1])) return null;
-      return { id: `capgemini-${m[2]}`, title: words(m[1]) };
-    }),
-  detail: sfDetail,
-  normalize: sfNormalize("capgemini", "Capgemini", [/capabilities in AI, generative AI[^.]*\./gi]),
-};
-
 const US_STATES = new Set(Object.values(STATE_CODES));
 
-const ey = {
-  company: "EY",
-  // /ey/job/Chicago-SAP-IS-U-Billing-Senior-IL-60606/1449513433/
+/**
+ * A SuccessFactors site whose US links end in state and zip:
+ * /job/Chicago-SAP-IS-U-Billing-Senior-IL-60606/1449513433/
+ */
+const sfUs = (prefix, company, host, boilerplate) => ({
+  company,
   list: () =>
-    listSitemap("https://careers.ey.com/sitemap.xml", (url) => {
+    listSitemap(`https://${host}/sitemap.xml`, (url) => {
       const m = url.match(SF_JOB);
       const state = m?.[1].match(/-([A-Z]{2})-\d{5}$/)?.[1];
       // German and French links also end in two letters and five digits.
       if (!US_STATES.has(state)) return null;
-      return { id: `ey-${m[2]}`, title: words(m[1]) };
+      return { id: `${prefix}-${m[2]}`, title: words(m[1]) };
     }),
   detail: sfDetail,
-  normalize: sfNormalize("ey", "EY"),
-};
+  normalize: sfNormalize(prefix, company, boilerplate),
+});
+
+const capgemini = sfUs("capgemini", "Capgemini", "careers.capgemini.com", [
+  /capabilities in AI, generative AI[^.]*\./gi,
+]);
+const ey = sfUs("ey", "EY", "careers.ey.com");
+const leonardo = sfUs("leonardodrs", "Leonardo DRS", "careers.leonardodrs.com");
+const teradyne = sfUs("teradyne", "Teradyne", "jobs.teradyne.com");
+const lincoln = sfUs("lincoln", "Lincoln Financial", "jobs.lincolnfinancial.com");
 
 const NTT = "https://careers-inc.nttdata.com";
 const nttdata = {
@@ -394,7 +393,7 @@ const nttdata = {
 const run = () =>
   runBoards({
     source: SOURCE,
-    sites: [apex, randstad, experis, roberthalf, systemone, inspyr, peraton, l3harris, gdit, ey, wipro, capgemini, nttdata],
+    sites: [apex, randstad, experis, roberthalf, systemone, inspyr, peraton, l3harris, gdit, ey, leonardo, teradyne, lincoln, wipro, capgemini, nttdata],
     parallel: 12,
     dryRun: DRY_RUN,
   });

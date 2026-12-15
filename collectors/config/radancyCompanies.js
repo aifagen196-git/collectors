@@ -21,6 +21,21 @@ const companies = [
   { company: "Chevron", host: "careers.chevron.com" },
   { company: "Mayo Clinic", host: "jobs.mayoclinic.org" },
   { company: "Molina Healthcare", host: "careers.molinahealthcare.com" },
+  { company: "Amgen", host: "careers.amgen.com" },
+  { company: "BlackRock", host: "careers.blackrock.com" },
+  { company: "Halliburton", host: "careers.halliburton.com" },
+  { company: "Health Care Service Corporation", host: "careers.hcsc.com" },
+  { company: "Jack Henry", host: "careers.jackhenry.com" },
+  { company: "MassMutual", host: "careers.massmutual.com" },
+  { company: "Quest Diagnostics", host: "careers.questdiagnostics.com" },
+  { company: "Synopsys", host: "careers.synopsys.com" },
+  { company: "Baxter", host: "jobs.baxter.com" },
+  { company: "BD", host: "jobs.bd.com" },
+  { company: "Carrier", host: "jobs.carrier.com" },
+  { company: "Citizens Bank", host: "jobs.citizensbank.com" },
+  { company: "Jabil", host: "jobs.jabil.com" },
+  { company: "Mattel", host: "jobs.mattel.com" },
+  { company: "PG&E", host: "jobs.pge.com" },
 ];
 
 export default companies;

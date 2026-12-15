@@ -25,6 +25,11 @@ const DETAIL_BUDGET = Number(process.env.BOARD_DETAIL_BUDGET || 300);
 const MAX_REFUSALS_IN_A_ROW = 5;
 const SAVE_EVERY = 50; // an interrupted run keeps what it has read
 
+// isDomainJob() accepts supply-chain and "front end" titles, which on large
+// employers' boards also means store and warehouse floor work.
+const MANUAL_WORK =
+  /\b(?:cashier|fork ?lift|material handler|order (?:selector|filler|picker)|picker|packer|(?:warehouse|fulfil?lment|inventory|receiving|shipping)[ /-]+(?:associate|worker|selector|operator|handler|clerk|loader|specialist|assistant|helper)|stocker|custodian|janitor|truck driver|delivery driver|machine operator|assembler|nurse|pharmacy tech\w*)\b/i;
+
 let client;
 const db = () =>
   (client ||= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY));
@@ -202,10 +207,18 @@ function shuffle(list) {
  *   group      sites behind the same front door; never read at the same time
  *   A listed job may carry `place` (a city from its link). When a job turns
  *   out to be abroad, the run skips the other jobs from that place.
+ *              A refusal (403/429) stops the whole group for this run.
  * @param {number} [opts.parallel] how many sites to read side by side
+ * @param {number} [opts.siteBudget]  new pages per site per run
+ * @param {number} [opts.groupBudget] new pages per group per run
+ * @param {number} [opts.delayMs]  pause between two pages of one site
  * @param {boolean} [opts.dryRun]  read 3 pages per site, write nothing
  */
-export async function runBoards({ source, sites, parallel = 1, dryRun = false }) {
+export async function runBoards({
+  source, sites, parallel = 1, dryRun = false,
+  siteBudget = DETAIL_BUDGET, groupBudget = Infinity, delayMs = DETAIL_DELAY_MS,
+}) {
+  const groups = new Map(); // group key -> { left, refused }
   const stats = {
     sites: sites.length, listed: 0, offDomain: 0, nonUs: 0, reposts: 0, known: 0, read: 0,
     readFailed: 0, leftForLater: 0, teasers: 0, refreshed: 0, saved: 0, failed: 0,
@@ -219,12 +232,25 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
 
   async function runSite(site) {
     const log = (msg) => console.log(`   ${site.company}: ${msg}`);
+    const key = site.group || site.company;
+    if (!groups.has(key)) groups.set(key, { left: groupBudget, refused: false });
+    const group = groups.get(key);
+    if (group.refused) {
+      short.add(site.company); // not asked, so nothing is known to be gone
+      log("⏭ skipped: its group refused us earlier in this run");
+      return;
+    }
     let listing;
     try {
       listing = await site.list();
     } catch (err) {
       console.error(`❌ ${site.company}: listing failed: ${err.message}`);
-      failed.add(site.company);
+      if (err.refused && site.group) {
+        group.refused = true;
+        short.add(site.company);
+      } else {
+        failed.add(site.company);
+      }
       return;
     }
     // A working board of this size never lists nothing; treat it as broken
@@ -243,7 +269,7 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
     const keep = [];
     for (const job of listing.jobs) {
       listed.add(job.id);
-      if (!isDomainJob(job.title)) stats.offDomain++;
+      if (!isDomainJob(job.title) || MANUAL_WORK.test(job.title)) stats.offDomain++;
       else if (job.location && !isUsJob({ location: job.location })) stats.nonUs++;
       else keep.push(job);
     }
@@ -274,7 +300,7 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
       rows = [];
     };
 
-    let budget = dryRun ? 3 : DETAIL_BUDGET;
+    let budget = dryRun ? 3 : siteBudget;
     let refusals = 0;
     const abroad = new Set();
     for (const job of fresh) {
@@ -283,8 +309,9 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
         continue;
       }
       let detail = null;
-      if (budget > 0 && refusals < MAX_REFUSALS_IN_A_ROW) {
+      if (budget > 0 && group.left > 0 && refusals < MAX_REFUSALS_IN_A_ROW) {
         budget--;
+        group.left--;
         try {
           detail = await site.detail(job);
           if (detail) stats.read++;
@@ -293,9 +320,10 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
         } catch (err) {
           stats.readFailed++;
           refusals = err.refused ? refusals + 1 : 0;
+          if (refusals === MAX_REFUSALS_IN_A_ROW) group.refused = true;
           if (refusals === MAX_REFUSALS_IN_A_ROW) log(`⏸ pages refused ${refusals} times in a row; stopping for this run`);
         }
-        await sleep(DETAIL_DELAY_MS);
+        await sleep(delayMs);
       } else {
         stats.leftForLater++;
       }
@@ -339,7 +367,7 @@ export async function runBoards({ source, sites, parallel = 1, dryRun = false })
   }
   console.log(`\n✅ ${source} collector finished`);
   console.table(stats);
-  if (failed.size === sites.length) throw new Error(`every ${source} site failed to list`);
+  if (failed.size + short.size === sites.length && !listed.size) throw new Error(`every ${source} site failed to list`);
   // No `saved` here: runLog then counts every job this run touched, which
   // includes the refreshed ones.
   return { failed: stats.failed };
