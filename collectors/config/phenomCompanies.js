@@ -49,6 +49,40 @@ const companies = [
     refNum: "MITRUS",
     // ~365, mostly software/systems engineering. Whole board.
   },
+  // Added 2026-12-15. `country` narrows a worldwide board to its US jobs, in
+  // the site's own spelling.
+  {
+    company: "BAE Systems",
+    base: "https://jobs.baesystems.com/global/en",
+    refNum: "BAE1US",
+    country: "United States", // ~2,080, about 40% IT titles
+  },
+  {
+    company: "Cisco",
+    base: "https://careers.cisco.com/global/en",
+    refNum: "CISCISGLOBAL",
+    country: "United States of America", // ~520, about half IT titles
+  },
+  {
+    // Also on Workday (workdayCompanies.js), which only reaches ~60 of them.
+    // Same company name on purpose: the website shows a job found on both once.
+    company: "Hewlett Packard Enterprise",
+    base: "https://careers.hpe.com/us/en",
+    refNum: "HPE1US",
+    country: "United States of America", // ~765, about 40% IT titles
+  },
+  {
+    company: "Zelis",
+    base: "https://careers.zelis.com/us/en",
+    refNum: "ZOBZDHUS",
+    country: "United States of America", // ~48, 18 IT
+  },
+  {
+    company: "Blackbaud",
+    base: "https://careers.blackbaud.com/us/en",
+    refNum: "BLBBUS",
+    country: "United States of America", // ~31, 9 IT
+  },
 ];
 
 export default companies;

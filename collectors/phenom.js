@@ -1,6 +1,6 @@
 // collectors/phenom.js
 //
-// Career sites on Phenom (TEKsystems, Actalent, ICF, Conduent, MITRE; see
+// Career sites on Phenom (TEKsystems, Cisco, BAE Systems and others; see
 // config/phenomCompanies.js). Two public calls, both the ones the site's own
 // pages make:
 //   1. POST {base}/widgets  ddoKey "refineSearch"  -> paged job listing
@@ -25,15 +25,19 @@ const MAX_PASSES = 4;
 const MAX_JOBS_PER_SITE = 5000;
 
 async function search(site, from, attempt = 0) {
+  const locale = new URL(site.base).pathname.split("/")[1]; // "us" or "global"
   const res = await fetch(`${site.base}/widgets`, {
     method: "POST",
     headers: { "User-Agent": UA, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      lang: "en_us", deviceType: "desktop", country: "us", pageName: "search-results",
+      lang: locale === "global" ? "en_global" : "en_us", deviceType: "desktop", country: locale, pageName: "search-results",
       ddoKey: "refineSearch", sortBy: "", subsearch: "", from, jobs: true, counts: false,
       all_fields: [], size: PAGE_SIZE, clearAll: false, jdsource: "facets",
       isSliderEnable: false, pageId: "page20", siteType: "external", keywords: "", global: true,
-      selected_fields: site.categories?.length ? { category: site.categories } : {},
+      selected_fields: {
+        ...(site.categories?.length ? { category: site.categories } : {}),
+        ...(site.country ? { country: [site.country] } : {}),
+      },
       locationData: {}, refNum: site.refNum,
     }),
     signal: AbortSignal.timeout(45000),

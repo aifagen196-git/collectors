@@ -21,6 +21,7 @@ const companies = [
   { company: "PepsiCo", host: "careers.pepsico.com" },
   { company: "iCIMS HR Jobs", host: "hrjobs.icims.com" },
   { company: "iCIMS", host: "careers.icims.com" },
+  { company: "Noblis", host: "careers.noblis.org" }, // 169 jobs, 81 IT (2026-12-15)
 ];
 
 export default companies;

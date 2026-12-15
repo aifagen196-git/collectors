@@ -9,12 +9,15 @@
 //   Robert Half    job sitemap (all US), job card element on the page
 //   System One     job sitemap (all US), JSON-LD JobPosting
 //   Peraton        job sitemap (all US), JSON-LD JobPosting
+//   L3Harris       sitemap, JSON-LD JobPosting
+//   GDIT           sitemap, JSON-LD JobPosting
+//   EY             SuccessFactors sitemap, microdata job page
 //   Wipro          SuccessFactors sitemap, microdata job page
 //   Capgemini      SuccessFactors sitemap, microdata job page
 //   NTT DATA       SuccessFactors search page, microdata job page
 //
 // robots.txt checked 2026-12-15: sitemaps, /search/ and job pages are open on
-// all nine. The SuccessFactors sites disallow /services/, their JSON search
+// all of them. The SuccessFactors sites disallow /services/, their JSON search
 // API, so it is NOT used here even though it answers. HCLTech is left out for
 // that reason: its job links don't say which country a job is in, so finding
 // the US ones would mean reading all ~13,800 pages. Matlen Silver's job links
@@ -256,6 +259,49 @@ const peraton = {
   },
 };
 
+// ---------------------------------------------------------------- L3Harris
+
+// City, state and country all come from the posting's address.
+const ldNormalize = (company) => (job, ld) => {
+  const a = [ld.jobLocation].flat()[0]?.address || {};
+  const country = a.addressCountry || "";
+  const abroad = country && !/^(us|usa|united states.*)$/i.test(country);
+  return normalizeBoardJob({
+    source: SOURCE, id: job.id, title: ld.title, company,
+    location: [a.addressLocality, a.addressRegion, abroad ? country : ""].filter(Boolean).join(", "),
+    state: a.addressRegion, country, html: ld.description, employment: ld.employmentType,
+    employmentFallback: "Full Time", salary: ldSalary(ld), url: job.url, posted: ld.datePosted,
+  });
+};
+
+const l3harris = {
+  company: "L3Harris",
+  // /en/job/salt-lake-city/manufacturing-technician-b/4832/104639787376
+  list: () =>
+    listSitemap("https://careers.l3harris.com/sitemap.xml", (url) => {
+      const m = url.match(/\/en\/job\/([^/]+)\/([^/]+)\/\d+\/(\d+)$/);
+      return m && { id: `l3harris-${m[3]}`, title: words(m[2]) };
+    }),
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: ldNormalize("L3Harris"),
+};
+
+// ---------------------------------------------------------------- GDIT
+
+const gdit = {
+  // Also on Workday, which reaches fewer of them. Same stored name on purpose:
+  // the website shows a job found on both once.
+  company: "General Dynamics Information Technology",
+  // /careers/job/4e2b17369/project-manager-tssci-wpolygraph/
+  list: () =>
+    listSitemap("https://www.gdit.com/sitemap.xml", (url) => {
+      const m = url.match(/\/careers\/job\/([^/]+)\/([^/]+)\/?$/);
+      return m && { id: `gdit-${m[1]}`, title: words(m[2]) };
+    }),
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: ldNormalize("General Dynamics Information Technology"),
+};
+
 // ---------------------------------------------------------------- SuccessFactors
 
 const SF_JOB = /\/job\/([^/]+)\/(\d+)\/?$/;
@@ -322,6 +368,23 @@ const capgemini = {
   normalize: sfNormalize("capgemini", "Capgemini", [/capabilities in AI, generative AI[^.]*\./gi]),
 };
 
+const US_STATES = new Set(Object.values(STATE_CODES));
+
+const ey = {
+  company: "EY",
+  // /ey/job/Chicago-SAP-IS-U-Billing-Senior-IL-60606/1449513433/
+  list: () =>
+    listSitemap("https://careers.ey.com/sitemap.xml", (url) => {
+      const m = url.match(SF_JOB);
+      const state = m?.[1].match(/-([A-Z]{2})-\d{5}$/)?.[1];
+      // German and French links also end in two letters and five digits.
+      if (!US_STATES.has(state)) return null;
+      return { id: `ey-${m[2]}`, title: words(m[1]) };
+    }),
+  detail: sfDetail,
+  normalize: sfNormalize("ey", "EY"),
+};
+
 const NTT = "https://careers-inc.nttdata.com";
 const nttdata = {
   company: "NTT DATA",
@@ -355,7 +418,7 @@ const nttdata = {
 const run = () =>
   runBoards({
     source: SOURCE,
-    sites: [apex, randstad, experis, roberthalf, systemone, peraton, wipro, capgemini, nttdata],
+    sites: [apex, randstad, experis, roberthalf, systemone, peraton, l3harris, gdit, ey, wipro, capgemini, nttdata],
     parallel: true,
     dryRun: DRY_RUN,
   });
