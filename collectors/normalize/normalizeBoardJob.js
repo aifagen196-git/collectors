@@ -7,6 +7,7 @@ import { parseLocation } from "../../processors/locationParser.js";
 // entities are decoded first and the tags stripped after.
 export function cleanDescription(html = "") {
   return String(html)
+    .replace(/&amp;(?=#?\w{2,8};)/g, "&") // escaped twice: &amp;nbsp;
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;|&ldquo;|&rdquo;/g, '"')

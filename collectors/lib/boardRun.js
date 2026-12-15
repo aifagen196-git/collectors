@@ -143,6 +143,14 @@ function dropReposts(keep, known, company) {
   return [...groups.values()];
 }
 
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [list[i], list[k]] = [list[k], list[i]];
+  }
+  return list;
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.source  jobs.source value; also the run-log name
@@ -203,7 +211,9 @@ export async function runBoards({ source, sites, parallel = false, dryRun = fals
 
     const known = await fetchEnrichedJobIds(source, keep.map((j) => j.id), site.teaser ? 500 : 1);
     const distinct = dropReposts(keep, known, site.company);
-    const fresh = distinct.filter((j) => !known.has(j.id));
+    // Random order: sitemaps keep closed jobs whose page never yields a
+    // posting, and in a fixed order those would use up the cap every run.
+    const fresh = shuffle(distinct.filter((j) => !known.has(j.id)));
     stats.known += known.size;
     stats.reposts += keep.length - distinct.length;
     log(`${listing.jobs.length} listed · ${keep.length} US IT · ${keep.length - distinct.length} reposts · ${known.size} stored · ${fresh.length} new`);

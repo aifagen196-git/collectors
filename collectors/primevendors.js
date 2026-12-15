@@ -5,16 +5,21 @@
 //
 //   Apex Systems   job sitemap (all US), plain HTML job page
 //   Randstad USA   job sitemap (all US), JSON-LD JobPosting
+//   Experis        job sitemap (all US), JSON-LD JobPosting
+//   Robert Half    job sitemap (all US), job card element on the page
+//   System One     job sitemap (all US), JSON-LD JobPosting
+//   Peraton        job sitemap (all US), JSON-LD JobPosting
 //   Wipro          SuccessFactors sitemap, microdata job page
 //   Capgemini      SuccessFactors sitemap, microdata job page
 //   NTT DATA       SuccessFactors search page, microdata job page
 //
 // robots.txt checked 2026-12-15: sitemaps, /search/ and job pages are open on
-// all five. The SuccessFactors sites disallow /services/, their JSON search
+// all nine. The SuccessFactors sites disallow /services/, their JSON search
 // API, so it is NOT used here even though it answers. HCLTech is left out for
 // that reason: its job links don't say which country a job is in, so finding
 // the US ones would mean reading all ~13,800 pages. Matlen Silver's job links
-// redirect to its home page.
+// redirect to its home page. EPAM and Slalom publish sitemaps too, but mostly
+// for jobs abroad, with no country in the link.
 //
 // PRIMES_DRY_RUN=1 lists, reads 3 pages per site and writes nothing.
 import { withRunLog } from "./runLog.js";
@@ -45,6 +50,8 @@ const words = (slug) => {
   try { s = decodeURIComponent(slug); } catch { /* keep the raw slug */ }
   return s.replace(/[-_]+/g, " ").trim();
 };
+
+const plain = (s) => words(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 // ---------------------------------------------------------------- Apex
 
@@ -77,6 +84,7 @@ const apex = {
       : /\bremote\b/i.test(line) ? "Remote, United States" : "United States";
     return normalizeBoardJob({
       source: SOURCE, id: job.id, title: d.title, company: "Apex Systems", location,
+      state: cityState ? code : null,
       country: "United States", html: d.html, employmentFallback: "Contract", url: job.url,
       // "Apex" is also Salesforce's language; keep it only when that's meant.
       boilerplate: /salesforce/i.test(text)
@@ -109,6 +117,145 @@ const randstad = {
   },
 };
 
+// ---------------------------------------------------------------- Experis
+
+// "20261215T041149" -> ISO
+const compactDate = (s) =>
+  String(s || "").replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2}).*$/, "$1-$2-$3T$4:$5:$6Z");
+
+const experis = {
+  company: "Experis",
+  // /en/job/420087/senior-business-analyst-
+  list: () =>
+    listSitemap("https://www.experis.com/sitemap.xml", (url) => {
+      const m = url.match(/\/en\/job\/(\d+)\/([^/]+)/);
+      return m && { id: `experis-${m[1]}`, title: words(m[2]) };
+    }),
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: (job, ld) => {
+    // The city sits in streetAddress; the locality fields hold an unfilled
+    // template ("[addressLocality]").
+    const place = String([ld.jobLocation].flat()[0]?.address?.streetAddress || "").trim();
+    return normalizeBoardJob({
+      source: SOURCE, id: job.id, title: ld.title, company: "Experis",
+      location: place.startsWith("[") ? "" : place, country: "United States",
+      html: ld.description, employment: ld.employmentType, employmentFallback: "Contract",
+      url: job.url, posted: compactDate(ld.datePosted),
+      boilerplate: [/about manpowergroup[\s\S]*$/i],
+    });
+  },
+};
+
+// ---------------------------------------------------------------- Robert Half
+
+const roberthalf = {
+  company: "Robert Half",
+  // /us/en/job/wall-nj/cyber-security-engineer/02760-0013545656-usen
+  list: () =>
+    listSitemap(
+      "https://www.roberthalf.com/content/roberthalf.sitemap.us-external-job-details-sitemap.xml",
+      (url) => {
+        const m = url.match(/\/us\/en\/job\/([^/]+)\/([^/]+)\/([^/]+)$/);
+        if (!m) return null;
+        const at = m[1].match(/^(.+)-([a-z]{2})$/);
+        const city = at && words(at[1]).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+        return {
+          id: `roberthalf-${m[3]}`, ref: m[3], title: words(m[2]),
+          location: at ? `${city}, ${at[2].toUpperCase()}` : "",
+        };
+      },
+    ),
+  // A closed job's link shows a list of similar jobs; only its own card counts.
+  detail: async (job) => {
+    const $ = cheerio.load(await getText(job.url));
+    const card = $("rhcl-job-card").filter((_, el) => $(el).attr("job-id") === job.ref).first();
+    const part = (name) => card.find(`[data-testid="job-details-${name}"]`).first().text().trim();
+    const html = [part("description"), part("requirements")].filter(Boolean).join("<br>");
+    const title = card.find('[slot="headline"]').first().text().trim();
+    if (!html || !title) return null;
+    // "Bloomington, MN onsite Permanent / Full Time 95000 - 130000 USD ..."
+    const info = card.find('[slot="job-info"]').first().text().replace(/\s+/g, " ");
+    return { title, html, info };
+  },
+  normalize: (job, d) =>
+    normalizeBoardJob({
+      source: SOURCE, id: job.id, title: d.title, company: "Robert Half",
+      location: `${job.location}${/\bremote\b/i.test(d.info) ? " (Remote)" : /\bhybrid\b/i.test(d.info) ? " (Hybrid)" : ""}`,
+      state: job.location.split(", ")[1], country: "United States", html: d.html,
+      employment: /permanent/i.test(d.info) ? "Full Time" : "Contract",
+      salary: Number(d.info.match(/(\d[\d,.]*)\s*-\s*\d/)?.[1].replace(/,/g, "")) || null,
+      url: job.url, posted: d.info.match(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?/)?.[0],
+    }),
+};
+
+// ---------------------------------------------------------------- System One
+
+const systemone = {
+  company: "System One",
+  // /job/senior-data-engineer-information-technology-salt-lake-city-utah-381353/{guid}
+  list: async () => {
+    const index = await getText("https://jobs.systemone.com/sitemap.xml", "application/xml");
+    const maps = [...index.matchAll(/<loc>\s*([^<\s]+)/g)].map((m) => m[1]);
+    const jobs = new Map();
+    let complete = maps.length > 0;
+    for (const map of maps) {
+      const part = await listSitemap(map, (url) => {
+        const m = url.match(/\/job\/([^/]+)-(\d+)\/[0-9a-f-]+$/);
+        // The link is title-category-place. Without the cut, every job in the
+        // Information Technology category would pass the IT title filter.
+        return m && { id: `systemone-${m[2]}`, title: words(m[1].split("-information-technology-")[0]) };
+      });
+      complete &&= part.complete;
+      for (const job of part.jobs) jobs.set(job.id, job);
+      await sleep(300);
+    }
+    return { jobs: [...jobs.values()], total: complete ? jobs.size : "?", complete };
+  },
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: (job, ld) => {
+    const a = [ld.jobLocation].flat()[0]?.address || {};
+    return normalizeBoardJob({
+      source: SOURCE, id: job.id, title: ld.title, company: "System One",
+      location: [a.addressLocality, a.addressRegion].filter(Boolean).join(", "),
+      state: a.addressRegion, country: "United States", html: ld.description,
+      employment: ld.employmentType, employmentFallback: "Contract", salary: ldSalary(ld),
+      url: job.url, posted: ld.datePosted,
+    });
+  },
+};
+
+// ---------------------------------------------------------------- Peraton
+
+const peraton = {
+  company: "Peraton",
+  // /jobs/software-developer-herndon-virginia-173674-jobs--information-technology--
+  // (/jobs-staging/ holds leftovers with no job on them.)
+  list: () =>
+    listSitemap("https://www.careers.peraton.com/sitemap.xml", (url) => {
+      const m = url.match(/\.com\/jobs\/(.+)-(\d{5,})-jobs--/);
+      if (!m || /-armed-forces-(?:europe|pacific|americas)$/.test(m[1])) return null; // bases abroad
+      return { id: `peraton-${m[2]}`, title: words(m[1]), slug: m[1] };
+    }),
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: (job, ld) => {
+    // The posting gives only the state; the city is in the link, after the title.
+    const region = [ld.jobLocation].flat()[0]?.address?.addressRegion || "";
+    const slug = plain(job.slug);
+    const title = plain(cleanDescription(ld.title));
+    const rest = slug.startsWith(title) ? slug.slice(title.length).trim() : "";
+    const stateName = Object.keys(STATE_CODES).find((n) => STATE_CODES[n] === region);
+    const city = stateName && rest.endsWith(` ${stateName}`)
+      ? rest.slice(0, -stateName.length).trim().replace(/\b[a-z]/g, (c) => c.toUpperCase())
+      : "";
+    return normalizeBoardJob({
+      source: SOURCE, id: job.id, title: ld.title, company: "Peraton",
+      location: [city, region].filter(Boolean).join(", "), state: region,
+      country: "United States", html: ld.description, employment: ld.employmentType,
+      employmentFallback: "Full Time", salary: ldSalary(ld), url: job.url, posted: ld.datePosted,
+    });
+  },
+};
+
 // ---------------------------------------------------------------- SuccessFactors
 
 const SF_JOB = /\/job\/([^/]+)\/(\d+)\/?$/;
@@ -128,8 +275,6 @@ async function sfDetail(job) {
     country: prop("addressCountry"), posted: prop("datePosted"),
   };
 }
-
-const plain = (s) => words(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 function sfNormalize(prefix, company, boilerplate = []) {
   return (job, d) => {
@@ -206,10 +351,13 @@ const nttdata = {
   normalize: sfNormalize("nttdata", "NTT DATA", [/while many positions offer remote[^.]*\./gi]),
 };
 
-// Five separate hosts, so they run side by side; each is read one page at a time.
+// Separate hosts, so they run side by side; each is read one page at a time.
 const run = () =>
   runBoards({
-    source: SOURCE, sites: [apex, randstad, wipro, capgemini, nttdata], parallel: true, dryRun: DRY_RUN,
+    source: SOURCE,
+    sites: [apex, randstad, experis, roberthalf, systemone, peraton, wipro, capgemini, nttdata],
+    parallel: true,
+    dryRun: DRY_RUN,
   });
 
 const entrypoint = process.argv[1];
