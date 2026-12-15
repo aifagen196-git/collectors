@@ -20,6 +20,7 @@ const companies = [
     company: "TEKsystems",
     base: "https://careers.teksystems.com/us/en",
     refNum: "TESYUS",
+    group: "allegis", // one CloudFront front door; it blocked fast reads
     // ~2,000 US jobs, nearly all IT (developers, analysts, network,
     // helpdesk, security, PMs). Whole board.
   },
@@ -27,6 +28,7 @@ const companies = [
     company: "Actalent",
     base: "https://careers.actalentservices.com/us/en",
     refNum: "ALGRUS",
+    group: "allegis", // one CloudFront front door; it blocked fast reads
     categories: ["Systems & Software"], // ~430 of ~5,500 (rest: engineering, labs)
   },
   // Federal IT / government services contractors (added 2026-12-15;
@@ -82,6 +84,111 @@ const companies = [
     base: "https://careers.blackbaud.com/us/en",
     refNum: "BLBBUS",
     country: "United States of America", // ~31, 9 IT
+  },
+  // Large employers with sizeable IT departments. Several are on Workday too,
+  // under the same stored name, so the website shows a shared job once. Not
+  // worth it: Humana (2 IT titles in 500), UPS, Lowe's (nearly all stores).
+  {
+    company: "State Street",
+    base: "https://careers.statestreet.com/global/en",
+    refNum: "STSTGLOBAL",
+    country: "United States of America", // ~400, 160 IT
+  },
+  {
+    company: "FIS",
+    base: "https://careers.fisglobal.com/us/en",
+    refNum: "FIGLUS",
+    country: "United States of America", // ~230, 74 IT
+  },
+  {
+    company: "Fiserv",
+    base: "https://careers.fiserv.com/us/en",
+    refNum: "FFFYJUS",
+    country: "United States of America", // ~340, 120 IT
+  },
+  {
+    company: "Danaher",
+    base: "https://jobs.danaher.com/global/en",
+    refNum: "DANAGLOBAL",
+    country: "United States of America", // ~690, 130 IT
+  },
+  {
+    company: "Cencora",
+    base: "https://careers.cencora.com/us/en",
+    refNum: "CHKCENUS",
+    country: "United States of America", // ~410, 188 IT
+  },
+  {
+    company: "OpenText",
+    base: "https://careers.opentext.com/us/en",
+    refNum: "OPJOPEUS",
+    country: "USA", // ~50, 13 IT
+  },
+  {
+    company: "GE Aerospace",
+    base: "https://careers.geaerospace.com/global/en",
+    refNum: "GAOGAYGLOBAL",
+    country: "United States of America", // ~420, 84 IT
+  },
+  {
+    company: "Eli Lilly",
+    base: "https://careers.lilly.com/us/en",
+    refNum: "LILLUS",
+    country: "United States of America", // ~520, 89 IT
+  },
+  {
+    company: "Truist",
+    base: "https://careers.truist.com/us/en",
+    refNum: "TBJTBFUS",
+    country: "USA", // ~1,160, 100 IT
+  },
+  {
+    company: "The Cigna Group",
+    base: "https://jobs.thecignagroup.com/us/en",
+    refNum: "CIGNUS",
+    country: "United States of America", // ~290, 42 IT
+  },
+  {
+    company: "U.S. Bank",
+    base: "https://careers.usbank.com/global/en",
+    refNum: "UBNAGLOBAL",
+    country: "United States", // ~1,140, 70 IT
+  },
+  {
+    company: "PNC",
+    base: "https://careers.pnc.com/global/en",
+    refNum: "PNC1GLOBAL",
+    country: "United States of America", // ~2,100, 140 IT
+  },
+  {
+    company: "Regions Bank",
+    base: "https://careers.regions.com/us/en",
+    refNum: "RFCOUS",
+    country: "United States of America", // ~500, 51 IT
+  },
+  {
+    company: "Toyota",
+    base: "https://careers.toyota.com/us/en",
+    refNum: "TOYOUS",
+    country: "United States of America", // ~100, 45 IT
+  },
+  {
+    company: "United Airlines",
+    base: "https://careers.united.com/us/en",
+    refNum: "UAIUADUS",
+    country: "United States of America", // ~56, 38 IT
+  },
+  {
+    company: "Thermo Fisher Scientific",
+    base: "https://jobs.thermofisher.com/global/en",
+    refNum: "TFSCGLOBAL",
+    country: "United States of America", // ~1,140, 240 IT
+  },
+  {
+    company: "Abbott",
+    base: "https://www.jobs.abbott/us/en",
+    refNum: "ABLAUS",
+    country: "United States", // ~970, 175 IT
   },
 ];
 

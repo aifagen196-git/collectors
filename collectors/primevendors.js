@@ -8,6 +8,7 @@
 //   Experis        job sitemap (all US), JSON-LD JobPosting
 //   Robert Half    job sitemap (all US), job card element on the page
 //   System One     job sitemap (all US), JSON-LD JobPosting
+//   INSPYR         job sitemap (all US), JSON-LD JobPosting
 //   Peraton        job sitemap (all US), JSON-LD JobPosting
 //   L3Harris       sitemap, JSON-LD JobPosting
 //   GDIT           sitemap, JSON-LD JobPosting
@@ -29,30 +30,11 @@ import { withRunLog } from "./runLog.js";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as cheerio from "cheerio";
-import { runBoards, sleep, getText, jobPostingLd } from "./lib/boardRun.js";
-import { normalizeBoardJob, cleanDescription, ldSalary, STATE_CODES } from "./normalize/normalizeBoardJob.js";
+import { runBoards, sleep, getText, jobPostingLd, listSitemap, listSitemapIndex, words } from "./lib/boardRun.js";
+import { normalizeBoardJob, cleanDescription, ldRow, ldSalary, STATE_CODES } from "./normalize/normalizeBoardJob.js";
 
 const SOURCE = "primevendors";
 const DRY_RUN = process.env.PRIMES_DRY_RUN === "1";
-
-/** Job entries from a sitemap. `parse(url)` returns a job or null. */
-async function listSitemap(url, parse) {
-  const xml = await getText(url, "application/xml,text/xml");
-  const byId = new Map();
-  for (const m of xml.matchAll(/<loc>\s*([^<\s]+)/g)) {
-    const link = m[1].replace(/&amp;/g, "&");
-    const job = parse(link);
-    if (job) byId.set(job.id, { ...job, url: link });
-  }
-  const complete = xml.includes("</urlset>"); // a cut-off download has no end tag
-  return { jobs: [...byId.values()], total: complete ? byId.size : "?", complete };
-}
-
-const words = (slug) => {
-  let s = slug;
-  try { s = decodeURIComponent(slug); } catch { /* keep the raw slug */ }
-  return s.replace(/[-_]+/g, " ").trim();
-};
 
 const plain = (s) => words(s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -196,24 +178,13 @@ const roberthalf = {
 const systemone = {
   company: "System One",
   // /job/senior-data-engineer-information-technology-salt-lake-city-utah-381353/{guid}
-  list: async () => {
-    const index = await getText("https://jobs.systemone.com/sitemap.xml", "application/xml");
-    const maps = [...index.matchAll(/<loc>\s*([^<\s]+)/g)].map((m) => m[1]);
-    const jobs = new Map();
-    let complete = maps.length > 0;
-    for (const map of maps) {
-      const part = await listSitemap(map, (url) => {
-        const m = url.match(/\/job\/([^/]+)-(\d+)\/[0-9a-f-]+$/);
-        // The link is title-category-place. Without the cut, every job in the
-        // Information Technology category would pass the IT title filter.
-        return m && { id: `systemone-${m[2]}`, title: words(m[1].split("-information-technology-")[0]) };
-      });
-      complete &&= part.complete;
-      for (const job of part.jobs) jobs.set(job.id, job);
-      await sleep(300);
-    }
-    return { jobs: [...jobs.values()], total: complete ? jobs.size : "?", complete };
-  },
+  list: () =>
+    listSitemapIndex("https://jobs.systemone.com/sitemap.xml", (url) => {
+      const m = url.match(/\/job\/([^/]+)-(\d+)\/[0-9a-f-]+$/);
+      // The link is title-category-place. Without the cut, every job in the
+      // Information Technology category would pass the IT title filter.
+      return m && { id: `systemone-${m[2]}`, title: words(m[1].split("-information-technology-")[0]) };
+    }),
   detail: async (job) => jobPostingLd(await getText(job.url)),
   normalize: (job, ld) => {
     const a = [ld.jobLocation].flat()[0]?.address || {};
@@ -225,6 +196,24 @@ const systemone = {
       url: job.url, posted: ld.datePosted,
     });
   },
+};
+
+// ---------------------------------------------------------------- INSPYR
+
+const inspyr = {
+  company: "INSPYR Solutions",
+  // /job/26-161053-network-field-technician-new-york-ny-2/
+  list: () =>
+    listSitemapIndex(
+      "https://www.inspyrsolutions.com/sitemap_index.xml",
+      (url) => {
+        const m = url.match(/\/job\/(\d+-\d+)-([^/]+)\/?$/);
+        return m && { id: `inspyr-${m[1]}`, title: words(m[2]) };
+      },
+      (map) => /job_listing/.test(map),
+    ),
+  detail: async (job) => jobPostingLd(await getText(job.url)),
+  normalize: ldRow(SOURCE, "INSPYR Solutions", { employmentFallback: "Contract" }),
 };
 
 // ---------------------------------------------------------------- Peraton
@@ -261,29 +250,16 @@ const peraton = {
 
 // ---------------------------------------------------------------- L3Harris
 
-// City, state and country all come from the posting's address.
-const ldNormalize = (company) => (job, ld) => {
-  const a = [ld.jobLocation].flat()[0]?.address || {};
-  const country = a.addressCountry || "";
-  const abroad = country && !/^(us|usa|united states.*)$/i.test(country);
-  return normalizeBoardJob({
-    source: SOURCE, id: job.id, title: ld.title, company,
-    location: [a.addressLocality, a.addressRegion, abroad ? country : ""].filter(Boolean).join(", "),
-    state: a.addressRegion, country, html: ld.description, employment: ld.employmentType,
-    employmentFallback: "Full Time", salary: ldSalary(ld), url: job.url, posted: ld.datePosted,
-  });
-};
-
 const l3harris = {
   company: "L3Harris",
   // /en/job/salt-lake-city/manufacturing-technician-b/4832/104639787376
   list: () =>
     listSitemap("https://careers.l3harris.com/sitemap.xml", (url) => {
       const m = url.match(/\/en\/job\/([^/]+)\/([^/]+)\/\d+\/(\d+)$/);
-      return m && { id: `l3harris-${m[3]}`, title: words(m[2]) };
+      return m && { id: `l3harris-${m[3]}`, title: words(m[2]), place: m[1] };
     }),
   detail: async (job) => jobPostingLd(await getText(job.url)),
-  normalize: ldNormalize("L3Harris"),
+  normalize: ldRow(SOURCE, "L3Harris"),
 };
 
 // ---------------------------------------------------------------- GDIT
@@ -299,7 +275,7 @@ const gdit = {
       return m && { id: `gdit-${m[1]}`, title: words(m[2]) };
     }),
   detail: async (job) => jobPostingLd(await getText(job.url)),
-  normalize: ldNormalize("General Dynamics Information Technology"),
+  normalize: ldRow(SOURCE, "General Dynamics Information Technology"),
 };
 
 // ---------------------------------------------------------------- SuccessFactors
@@ -418,8 +394,8 @@ const nttdata = {
 const run = () =>
   runBoards({
     source: SOURCE,
-    sites: [apex, randstad, experis, roberthalf, systemone, peraton, l3harris, gdit, ey, wipro, capgemini, nttdata],
-    parallel: true,
+    sites: [apex, randstad, experis, roberthalf, systemone, inspyr, peraton, l3harris, gdit, ey, wipro, capgemini, nttdata],
+    parallel: 12,
     dryRun: DRY_RUN,
   });
 

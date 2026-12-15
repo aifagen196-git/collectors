@@ -33,10 +33,11 @@ export const STATE_CODES = {
   "south dakota": "SD", tennessee: "TN", texas: "TX", utah: "UT", vermont: "VT",
   virginia: "VA", washington: "WA", "west virginia": "WV", wisconsin: "WI", wyoming: "WY",
 };
+const US_CODES = new Set(Object.values(STATE_CODES));
 const stateCode = (name) => {
   const s = String(name || "").trim();
-  if (/^[A-Z]{2}$/.test(s)) return s;
-  return STATE_CODES[s.toLowerCase()] || null;
+  const code = /^[A-Z]{2}$/.test(s) ? s : STATE_CODES[s.toLowerCase()];
+  return US_CODES.has(code) ? code : null;
 };
 
 // "CONTRACTOR" / ["FULL_TIME"] / '["CONTRACTOR","FULL_TIME"]' -> our labels
@@ -105,3 +106,35 @@ export async function normalizeBoardJob(j) {
     expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
   };
 }
+
+const words = (slug) => String(slug || "").replace(/[-_]+/g, " ").trim();
+
+/**
+ * normalize() for sites whose JSON-LD gives a full address (city, state and
+ * country), which is most of them.
+ */
+export const ldRow = (source, company, extra = {}) => (job, ld) => {
+  const a = [ld.jobLocation].flat()[0]?.address || {};
+  const text = (v) => (typeof v === "string" ? v : v?.name || "").trim();
+  const city = text(a.addressLocality);
+  let region = text(a.addressRegion).replace(/,\s*(?:US|USA)$/, ""); // Eightfold: "ID,US"
+  let country = text(a.addressCountry);
+  // Some sites stamp every job US ("Medellin, AN, US"): a two-letter region
+  // that is no US state says otherwise.
+  if (/^us/i.test(country) && /^[A-Z]{2}$/.test(region) && !US_CODES.has(region) && !["US", "PR"].includes(region)) {
+    country = "International";
+  }
+  if (/^remote$/i.test(city) || region === "US") region = ""; // a placeholder state
+  const abroad = country && !/^(us|usa|united states.*)$/i.test(country);
+  return normalizeBoardJob({
+    source, id: job.id, title: ld.title || job.title, company,
+    // No address: fall back on the place in the link rather than assume the US.
+    location:
+      [city, region === city ? "" : region, abroad ? country : ""].filter(Boolean).join(", ") ||
+      (country && !abroad ? "United States" : country) ||
+      words(job.place).replace(/\b[a-z]/g, (c) => c.toUpperCase()),
+    state: region, country, html: ld.description, employment: ld.employmentType,
+    employmentFallback: "Full Time", salary: ldSalary(ld), url: job.url,
+    posted: ld.datePosted, ...extra,
+  });
+};

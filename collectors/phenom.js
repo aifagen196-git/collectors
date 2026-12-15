@@ -105,6 +105,7 @@ export function readJobPage(html) {
 
 const sites = companies.map((site) => ({
   company: site.company,
+  group: site.group,
   teaser: true,
   list: () => list(site),
   detail: async (job) => readJobPage(await getText(pageUrl(site, job))),
@@ -127,7 +128,7 @@ const sites = companies.map((site) => ({
     }),
 }));
 
-const run = () => runBoards({ source: "phenom", sites, dryRun: DRY_RUN });
+const run = () => runBoards({ source: "phenom", sites, parallel: 6, dryRun: DRY_RUN });
 
 const entrypoint = process.argv[1];
 if (entrypoint && import.meta.url === pathToFileURL(path.resolve(entrypoint)).href) {

@@ -43,6 +43,43 @@ export async function getText(url, accept = "text/html") {
   return res.text();
 }
 
+/** Job entries from a sitemap. `parse(url)` returns a job or null. */
+export async function listSitemap(url, parse) {
+  const xml = await getText(url, "application/xml,text/xml");
+  const byId = new Map();
+  for (const m of xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)) {
+    const link = m[1].replace(/&amp;/g, "&");
+    const job = parse(link);
+    if (job) byId.set(job.id, { ...job, url: link });
+  }
+  const complete = xml.includes("</urlset>"); // a cut-off download has no end tag
+  return { jobs: [...byId.values()], total: complete ? byId.size : "?", complete };
+}
+
+/** Same, for a sitemap index: every sitemap it names, read in turn. */
+export async function listSitemapIndex(url, parse, keep = () => true) {
+  const index = await getText(url, "application/xml,text/xml");
+  const maps = [...index.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)]
+    .map((m) => m[1].replace(/&amp;/g, "&"))
+    .filter(keep);
+  const jobs = new Map();
+  let complete = maps.length > 0;
+  for (const map of maps) {
+    const part = await listSitemap(map, parse);
+    complete &&= part.complete;
+    for (const job of part.jobs) jobs.set(job.id, job);
+    await sleep(300);
+  }
+  return { jobs: [...jobs.values()], total: complete ? jobs.size : "?", complete };
+}
+
+/** A link's words: "senior-data-engineer" -> "senior data engineer". */
+export function words(slug) {
+  let s = slug;
+  try { s = decodeURIComponent(slug); } catch { /* keep the raw slug */ }
+  return s.replace(/[-_]+/g, " ").trim();
+}
+
 /** The JSON-LD JobPosting in a page, or null. */
 export function jobPostingLd(html) {
   for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
@@ -162,10 +199,13 @@ function shuffle(list) {
  *   normalize(job, detail) -> jobs row; called with detail null only when
  *              `teaser` is set
  *   teaser     save jobs whose page wasn't read, from the listing alone
- * @param {boolean} [opts.parallel] run sites side by side (separate hosts)
+ *   group      sites behind the same front door; never read at the same time
+ *   A listed job may carry `place` (a city from its link). When a job turns
+ *   out to be abroad, the run skips the other jobs from that place.
+ * @param {number} [opts.parallel] how many sites to read side by side
  * @param {boolean} [opts.dryRun]  read 3 pages per site, write nothing
  */
-export async function runBoards({ source, sites, parallel = false, dryRun = false }) {
+export async function runBoards({ source, sites, parallel = 1, dryRun = false }) {
   const stats = {
     sites: sites.length, listed: 0, offDomain: 0, nonUs: 0, reposts: 0, known: 0, read: 0,
     readFailed: 0, leftForLater: 0, teasers: 0, refreshed: 0, saved: 0, failed: 0,
@@ -236,7 +276,12 @@ export async function runBoards({ source, sites, parallel = false, dryRun = fals
 
     let budget = dryRun ? 3 : DETAIL_BUDGET;
     let refusals = 0;
+    const abroad = new Set();
     for (const job of fresh) {
+      if (job.place && abroad.has(job.place)) {
+        stats.nonUs++;
+        continue;
+      }
       let detail = null;
       if (budget > 0 && refusals < MAX_REFUSALS_IN_A_ROW) {
         budget--;
@@ -257,7 +302,10 @@ export async function runBoards({ source, sites, parallel = false, dryRun = fals
       if (!detail && !site.teaser) continue;
       try {
         const row = await site.normalize(job, detail);
-        if (!isUsJob(row)) stats.nonUs++;
+        if (!isUsJob(row)) {
+          stats.nonUs++;
+          if (job.place) abroad.add(job.place);
+        }
         else if (detail) rows.push(row);
         else teasers.push(row);
       } catch (err) {
@@ -271,8 +319,18 @@ export async function runBoards({ source, sites, parallel = false, dryRun = fals
   }
 
   console.log(`\n🚀 ${source} collector started${dryRun ? " (dry run)" : ""}\n`);
-  if (parallel) await Promise.all(sites.map(runSite));
-  else for (const site of sites) await runSite(site);
+  // Sites in one group queue behind each other; the rest run side by side.
+  const queues = new Map();
+  for (const site of sites) {
+    const key = site.group || site.company;
+    queues.set(key, [...(queues.get(key) || []), site]);
+  }
+  const waiting = [...queues.values()];
+  await Promise.all(
+    Array.from({ length: Math.min(parallel, waiting.length) }, async () => {
+      while (waiting.length) for (const site of waiting.shift()) await runSite(site);
+    }),
+  );
 
   if (!dryRun) {
     let safe = true;

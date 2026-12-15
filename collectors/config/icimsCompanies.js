@@ -22,6 +22,13 @@ const companies = [
   { company: "iCIMS HR Jobs", host: "hrjobs.icims.com" },
   { company: "iCIMS", host: "careers.icims.com" },
   { company: "Noblis", host: "careers.noblis.org" }, // 169 jobs, 81 IT (2026-12-15)
+  { company: "Viasat", host: "careers.viasat.com" }, // 271, 124 US IT
+  { company: "DISH Network", host: "jobs.dish.com" }, // 771, 524 US IT
+  { company: "AMD", host: "careers.amd.com" }, // 1,219, 297 US IT
+  { company: "Garmin", host: "careers.garmin.com" }, // 420, 239 US IT
+  { company: "S&P Global", host: "careers.spglobal.com" }, // 376, 36 US IT
+  { company: "Exelon", host: "careers.exeloncorp.com" }, // 113, 42 US IT
+  { company: "State Farm", host: "jobs.statefarm.com" }, // 235, 17 US IT
 ];
 
 export default companies;
