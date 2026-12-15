@@ -329,6 +329,64 @@ export async function deactivateWhere(filter) {
   }
 }
 
+// The database is on Supabase's free plan, which turns read-only at 500 MB;
+// that would stop sign-ups, chats and applications, not just jobs. A job takes
+// ~6 KB with its indexes (363 MB at 57,092 jobs, 2026-12-15), so 65,000 is
+// about 400 MB. Raise this only together with the plan.
+const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 65000);
+let room = null; // jobs that may still be added; null = not counted yet
+
+/** How many more jobs may be added to the table right now. */
+export async function roomForJobs() {
+  const { count, error } = await getSupabase()
+    .from("jobs")
+    .select("id", { count: "exact", head: true });
+  if (error || count === null) {
+    console.error(`⚠ couldn't count stored jobs, adding none for now: ${error?.message || "no count"}`);
+    return 0;
+  }
+  return Math.max(0, MAX_TOTAL_JOBS - count);
+}
+
+/**
+ * Every save of job rows goes through here. Rows already stored always pass
+ * (updates cost no space); new ones pass only while there is room.
+ */
+export async function keepWithinLimit(rows) {
+  if (!rows.length) return rows;
+  // `room` counts every row as new, so it runs low early; recount when it does.
+  if (room === null || room < rows.length) room = await roomForJobs();
+  if (room >= rows.length) {
+    room -= rows.length;
+    return rows;
+  }
+
+  const stored = new Set();
+  const bySource = new Map();
+  for (const r of rows) bySource.set(r.source, [...(bySource.get(r.source) || []), r.source_job_id]);
+  for (const [source, ids] of bySource) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await getSupabase()
+        .from("jobs")
+        .select("source_job_id")
+        .eq("source", source)
+        .in("source_job_id", ids.slice(i, i + 100));
+      if (error) console.error(`⚠ stored-job lookup failed: ${error.message}`);
+      for (const d of data || []) stored.add(`${source}|${d.source_job_id}`);
+    }
+  }
+  const kept = rows.filter((r) => {
+    if (stored.has(`${r.source}|${r.source_job_id}`)) return true;
+    if (room <= 0) return false;
+    room--;
+    return true;
+  });
+  if (kept.length < rows.length) {
+    console.log(`   📦 job table is full (${MAX_TOTAL_JOBS}): ${rows.length - kept.length} new job(s) not added`);
+  }
+  return kept;
+}
+
 // 500-row upserts of full job descriptions intermittently trip
 // statement_timeout. Smaller chunks lose less when one does fail.
 const CHUNK = Number(process.env.UPSERT_CHUNK || 100);
@@ -404,7 +462,8 @@ export async function saveJobs(rows = [], stats = {}, opts = {}) {
 
   const sb = getSupabase();
   for (let i = 0; i < toSave.length; i += CHUNK) {
-    const batch = toSave.slice(i, i + CHUNK);
+    const batch = await keepWithinLimit(toSave.slice(i, i + CHUNK));
+    if (!batch.length) continue;
     await upsertWithSplit(sb, batch, stats, result);
   }
 

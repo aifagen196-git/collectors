@@ -8,7 +8,7 @@ import { normalizePinpoint } from "./normalize/normalizePinpoint.js";
 import companies from "./config/pinpointCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { deactivateWhere } from "../processors/saveJobs.js";
+import { deactivateWhere, keepWithinLimit } from "../processors/saveJobs.js";
 
 dotenv.config({ path: ".env" });
 
@@ -50,7 +50,7 @@ async function saveJobs(jobs) {
     const batch = jobs.slice(i, i + CHUNK);
     const { error } = await supabase
       .from("jobs")
-      .upsert(batch, { onConflict: "source,source_job_id" });
+      .upsert(await keepWithinLimit(batch), { onConflict: "source,source_job_id" });
     if (error) {
       stats.failed += batch.length;
       console.error(`❌ batch of ${batch.length} failed: ${error.message}`);

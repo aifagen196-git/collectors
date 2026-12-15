@@ -1,3 +1,4 @@
+import { keepWithinLimit } from "../processors/saveJobs.js";
 import axios from "axios";
 import { withRunLog } from "./runLog.js";
 import path from "node:path";
@@ -74,7 +75,7 @@ function isStatementTimeout(error) {
 async function upsertWithSplit(batch) {
   const { error } = await supabase
     .from("jobs")
-    .upsert(batch, { onConflict: "source,source_job_id" });
+    .upsert(await keepWithinLimit(batch), { onConflict: "source,source_job_id" });
 
   if (!error) {
     stats.saved += batch.length;

@@ -13,7 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import { isUsJob } from "./isUsJob.js";
 import { isDomainJob } from "./isDomainJob.js";
 import { dedupeJobs, jobFingerprint } from "../../processors/fingerprint.js";
-import { saveJobs, deactivateMissing, fetchEnrichedJobIds } from "../../processors/saveJobs.js";
+import { saveJobs, deactivateMissing, fetchEnrichedJobIds, roomForJobs } from "../../processors/saveJobs.js";
 
 dotenv.config({ path: ".env" });
 
@@ -23,11 +23,6 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DETAIL_DELAY_MS = Number(process.env.BOARD_DETAIL_DELAY_MS || 1000);
 const DETAIL_BUDGET = Number(process.env.BOARD_DETAIL_BUDGET || 300);
 const MAX_REFUSALS_IN_A_ROW = 5;
-// The database is on a plan that turns read-only at 500 MB, which would stop
-// sign-ups and chats too. At ~6 KB a job (indexes included), 65,000 jobs is
-// about 400 MB. Past this many rows these collectors add nothing new; they
-// still refresh and hide what is stored. Raise it only with the plan.
-const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 65000);
 const SAVE_EVERY = 50; // an interrupted run keeps what it has read
 
 // isDomainJob() accepts supply-chain and "front end" titles, which on large
@@ -101,16 +96,6 @@ export function jobPostingLd(html) {
     }
   }
   return null;
-}
-
-/** How many more jobs may be added before MAX_TOTAL_JOBS. */
-async function roomForJobs() {
-  const { count, error } = await db().from("jobs").select("id", { count: "exact", head: true });
-  if (error || count === null) {
-    console.error(`⚠ couldn't count stored jobs, adding none this run: ${error?.message || "no count"}`);
-    return 0;
-  }
-  return Math.max(0, MAX_TOTAL_JOBS - count);
 }
 
 /** Keep stored jobs live without touching their description. */
@@ -234,7 +219,7 @@ export async function runBoards({
   siteBudget = DETAIL_BUDGET, groupBudget = Infinity, delayMs = DETAIL_DELAY_MS,
 }) {
   let room = await roomForJobs();
-  console.log(`   room for ${room} more jobs (limit ${MAX_TOTAL_JOBS})`);
+  console.log(`   room for ${room} more jobs`);
   const groups = new Map(); // group key -> { left, refused }
   const stats = {
     sites: sites.length, listed: 0, offDomain: 0, nonUs: 0, reposts: 0, known: 0, read: 0,

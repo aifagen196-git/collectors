@@ -1,3 +1,4 @@
+import { keepWithinLimit } from "../processors/saveJobs.js";
 import axios from "axios";
 import { withRunLog } from "./runLog.js";
 import path from "node:path";
@@ -72,7 +73,7 @@ const NON_IT_PUBLISHERS = new Set(["coroflot", "dribbble"]);
 async function saveBatch(batch) {
   const { error } = await supabase
     .from("jobs")
-    .upsert(batch, { onConflict: "source,source_job_id" });
+    .upsert(await keepWithinLimit(batch), { onConflict: "source,source_job_id" });
   if (!error) {
     stats.saved += batch.length;
     return;
