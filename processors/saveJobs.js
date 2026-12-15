@@ -29,23 +29,24 @@ export async function fetchEnrichedJobIds(source, ids, minDescriptionLength = 10
   if (!ids.length) return known;
 
   const sb = getSupabase();
-  const CHUNK_IDS = 200; // keep the `in` list well inside URL length limits
+  // The length test runs in the database (LIKE with one "_" per character):
+  // downloading every description just to measure it cost ~2 KB per known job
+  // per run, against a 5 GB monthly traffic allowance.
+  const longEnough = `${"_".repeat(minDescriptionLength)}%`;
+  const CHUNK_IDS = 100; // keep the `in` list well inside URL length limits
   for (let i = 0; i < ids.length; i += CHUNK_IDS) {
     const slice = ids.slice(i, i + CHUNK_IDS);
     const { data, error } = await sb
       .from("jobs")
-      .select("source_job_id, description")
+      .select("source_job_id")
       .eq("source", source)
-      .in("source_job_id", slice);
+      .in("source_job_id", slice)
+      .like("description", longEnough);
     if (error) {
       console.error(`⚠ existing-job lookup failed: ${error.message}`);
       return known; // degrade to "know nothing" — worst case we re-enrich
     }
-    for (const row of data || []) {
-      if ((row.description || "").length >= minDescriptionLength) {
-        known.add(row.source_job_id);
-      }
-    }
+    for (const row of data || []) known.add(row.source_job_id);
   }
   return known;
 }
