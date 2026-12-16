@@ -332,9 +332,11 @@ export async function deactivateWhere(filter) {
 
 // The database is on Supabase's free plan, which turns read-only at 500 MB;
 // that would stop sign-ups, chats and applications, not just jobs. A job takes
-// ~6 KB with its indexes (363 MB at 57,092 jobs, 2026-12-15), so 65,000 is
-// about 400 MB. Raise this only together with the plan.
-const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 65000);
+// ~6 KB with its indexes when freshly rebuilt (373 MB at 65,000 jobs,
+// 2026-12-17), but jobs coming and going bloat the search index: the same
+// 65,000 had reached 478 MB a day earlier. 55,000 leaves room for that. Raise
+// this only together with the plan.
+const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 55000);
 let room = null; // jobs that may still be added; null = not counted yet
 
 /** How many more jobs may be added to the table right now. */
