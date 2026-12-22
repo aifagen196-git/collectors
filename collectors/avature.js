@@ -9,9 +9,8 @@ import { normalizeAvature } from "./normalize/normalizeAvature.js";
 import companies from "./config/avatureCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { confirmStored, deactivateWhere, keepWithinLimit } from "../processors/saveJobs.js";
+import { confirmStored, deactivateWhere, keepWithinLimit, withinRoom } from "../processors/saveJobs.js";
 import { skipList } from "../processors/skipList.js";
-import { runStats } from "../processors/runStats.js";
 
 dotenv.config({ path: ".env" });
 
@@ -266,7 +265,7 @@ async function run() {
       });
       const known = await confirmStored("avature", itJobs.map(idOf));
       stats.known = (stats.known || 0) + known.size;
-      const urls = itJobs.filter((url) => !known.has(idOf(url)) && !skip.has(idOf(url)));
+      const urls = await withinRoom(itJobs.filter((url) => !known.has(idOf(url)) && !skip.has(idOf(url))));
 
       console.log(`\n🏢 ${company.toUpperCase()} (${listed.length} jobs, ${known.size} stored, ${urls.length} to read)`);
 

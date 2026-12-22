@@ -5,7 +5,7 @@ import companies from "../config/smartrecruitersCompanies.js";
 import runPool from "../processors/workerPool.js";
 import withRetry from "../processors/retry.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs, deactivateMissing, confirmStored } from "../processors/saveJobs.js";
+import { saveJobs, deactivateMissing, confirmStored, withinRoom } from "../processors/saveJobs.js";
 import { isTooOld } from "../processors/freshness.js";
 import { runStats } from "../processors/runStats.js";
 
@@ -106,7 +106,7 @@ export default async function collectSmartRecruitersJobs() {
   stats.saved += known.size;
 
   const rows = await runPool(
-    candidates.filter((job) => !known.has(String(job.id))),
+    await withinRoom(candidates.filter((job) => !known.has(String(job.id)))),
     async (job) => {
       const details = await fetchJobDetails(job);
       if (!details) {

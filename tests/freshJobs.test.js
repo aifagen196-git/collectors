@@ -85,6 +85,13 @@ test("when places are short the most recently posted get them, and the rest are 
   assert.equal(db.jobs.length, 20);
 });
 
+test("pages are only opened for jobs that would get a place", async () => {
+  fresh();
+  for (let i = 0; i < 18; i++) stored({ source: "other", source_job_id: `o${i}` });
+  assert.deepEqual(await S.withinRoom(["a", "b", "c", "d", "e"]), ["a", "b"]);
+  assert.equal(runStats.full, 3);
+});
+
 test("a full table still updates the jobs it has", async () => {
   const source = fresh();
   stored({ source, source_job_id: "a", last_seen: hoursAgo(30) });
@@ -200,4 +207,37 @@ test("makeRoom with room to spare only drops what the website no longer shows", 
   stored({ source_job_id: "undated", posted_date: null, created_at: daysAgo(3) });
   await makeRoom();
   assert.deepEqual(db.jobs.filter((r) => r.is_active).map((r) => r.source_job_id), ["ok", "undated"]);
+});
+
+test("character codes are undone in what is stored, and nothing else changes", async () => {
+  const source = fresh();
+  await S.saveJobs([
+    job("a", {
+      source,
+      title: "R&amp;D Engineer",
+      company: "Hims &amp; Hers",
+      location: "Montr&eacute;al",
+      description: "Build &mdash; and ship&amp;nbsp;it &#8217;til &#x2022; done. AT&T; a &lt;b&gt; tag &unknown; x&y",
+    }),
+  ]);
+  const row = find(source, "a");
+  assert.equal(row.title, "R&D Engineer");
+  assert.equal(row.company, "Hims & Hers");
+  assert.equal(row.location, "Montréal");
+  assert.equal(row.description, "Build — and ship it ’til • done. AT&T; a &lt;b&gt; tag &unknown; x&y");
+});
+
+test("Workday names the places its list only counts", async () => {
+  const { normalizeWorkday } = await import("../collectors/normalize/normalizeWorkday.js");
+  const row = (locationsText, location, additionalLocations) =>
+    normalizeWorkday(
+      { title: "Data Engineer", locationsText, externalPath: "/job/x" },
+      { jobPostingInfo: { id: "1", location, additionalLocations, jobDescription: "<p>SQL</p>", country: { descriptor: "United States of America" } } },
+      "PTC", "https://x",
+    ).then((r) => r.location);
+  assert.equal(await row("3 Locations", "Remote, USA", ["Shoreview, MN, USA", "Boston, MA, USA"]),
+    "Remote, USA / Shoreview, MN, USA / Boston, MA, USA");
+  assert.match(await row("7 Locations", "A", ["B", "C", "D", "E", "F", "G"]), /^A \/ B \/ C \/ D \+ 3 more, United/);
+  assert.equal(await row("Austin, TX", "Austin, TX, USA", []), "Austin, TX, United States of America");
+  assert.equal(await row("2 Locations", undefined, undefined), "2 Locations, United States of America");
 });

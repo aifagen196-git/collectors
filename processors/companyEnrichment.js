@@ -71,7 +71,8 @@ export function persistCompanyCache() {
 // list is left alone: blindly splitting "bellababyphotography" produces
 // garbage, and a wrong display name is worse than an unstyled one.
 const KNOWN_SUFFIXES = [
-  "ai", "labs", "lab", "io", "hq", "health", "bio", "tech", "soft", "works",
+  // not "io": it made "alluxio" "Allux IO" and would do the same to "studio"
+  "ai", "labs", "lab", "hq", "health", "bio", "tech", "soft", "works",
   "cloud", "data", "app", "apps", "systems", "robotics", "energy", "capital",
 ];
 
@@ -83,10 +84,18 @@ export function prettifySlug(slug = "") {
   if (/\s/.test(s) || /[a-z][A-Z]/.test(s)) return normalizeCompany(s);
 
   const lower = s.toLowerCase();
+  // "spear-ai" says itself where its words end.
+  if (/[-_]/.test(lower)) {
+    return lower
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => (/^(?:ai|io|hq|it|usa?|llc)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)))
+      .join(" ");
+  }
   for (const suf of KNOWN_SUFFIXES) {
     if (lower.length > suf.length + 2 && lower.endsWith(suf)) {
       const stem = lower.slice(0, -suf.length);
-      const suffix = suf === "ai" || suf === "io" || suf === "hq"
+      const suffix = suf === "ai" || suf === "hq"
         ? suf.toUpperCase()
         : suf[0].toUpperCase() + suf.slice(1);
       return `${stem[0].toUpperCase()}${stem.slice(1)} ${suffix}`;

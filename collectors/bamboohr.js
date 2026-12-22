@@ -8,7 +8,8 @@ import { normalizeBamboohr } from "./normalize/normalizeBamboohr.js";
 import companies from "./config/bamboohrCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { deactivateWhere, keepWithinLimit } from "../processors/saveJobs.js";
+import { confirmStored, deactivateWhere, keepWithinLimit, withinRoom } from "../processors/saveJobs.js";
+import { skipList } from "../processors/skipList.js";
 
 dotenv.config({ path: ".env" });
 
@@ -118,6 +119,8 @@ async function run() {
   console.log("🚀 BambooHR Collector Started");
   console.log("==========================================\n");
 
+  const skip = skipList("bamboohr");
+
   for (const company of companies) {
     try {
       stats.companies++;
@@ -128,16 +131,21 @@ async function run() {
 
       console.log(`\n🏢 ${company.toUpperCase()} (${jobs.length} jobs)`);
 
+      // Stored jobs only need confirming; the details of the rest are read.
+      const wanted = jobs.filter((job) => isDomainJob(job.jobOpeningName));
+      stats.offDomain = (stats.offDomain || 0) + jobs.length - wanted.length;
+      const known = await confirmStored("bamboohr", wanted.map((job) => String(job.id)));
+      stats.known = (stats.known || 0) + known.size;
+      const toRead = await withinRoom(
+        wanted.filter((job) => !known.has(String(job.id)) && !skip.has(job.id)),
+      );
+
       const normalized = [];
       let idx = 0;
       await Promise.all(
-        Array.from({ length: Math.min(DETAIL_CONCURRENCY, jobs.length) }, async () => {
-          while (idx < jobs.length) {
-            const job = jobs[idx++];
-            if (!isDomainJob(job.jobOpeningName)) {
-              stats.offDomain = (stats.offDomain || 0) + 1;
-              continue;
-            }
+        Array.from({ length: Math.min(DETAIL_CONCURRENCY, toRead.length) }, async () => {
+          while (idx < toRead.length) {
+            const job = toRead[idx++];
             const detail = await fetchJobDetails(company, job.id);
             if (!detail) {
               stats.failed++;
@@ -146,6 +154,7 @@ async function run() {
             const normalizedJob = await normalizeBamboohr(job, company, detail);
             if (!isUsJob(normalizedJob)) {
               stats.nonUs = (stats.nonUs || 0) + 1;
+              skip.add(job.id);
               continue;
             }
             normalized.push(normalizedJob);

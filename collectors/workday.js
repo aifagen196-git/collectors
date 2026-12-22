@@ -8,9 +8,11 @@ import { normalizeWorkday } from "./normalize/normalizeWorkday.js";
 import companies from "./config/workdayCompanies.js";
 import { isUsJob, usFromLocation } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs as saveJobRows, deactivateWhere, confirmStored } from "../processors/saveJobs.js";
+import { saveJobs as saveJobRows, deactivateWhere, confirmStored, withinRoom } from "../processors/saveJobs.js";
 import { companyName } from "../processors/companyNames.js";
 import { skipList } from "../processors/skipList.js";
+import { isTooOld } from "../processors/freshness.js";
+import { runStats } from "../processors/runStats.js";
 
 dotenv.config({ path: ".env" });
 
@@ -97,7 +99,8 @@ async function saveJobs(jobs) {
   if (!jobs.length) return;
   // Shared helper: 100-row batches, split and retried on statement timeout.
   // A failed save also blocks the deactivation pass (see deactivateWhere).
-  await saveJobRows(jobs, stats, { dedupe: false });
+  // `changed`: only new jobs and ones with something to correct get here.
+  await saveJobRows(jobs, stats, { dedupe: false, changed: true });
 }
 
 // =============================================
@@ -306,19 +309,26 @@ async function fetchJobDetails(tenantBase, externalPath, attempt = 0) {
 // The listing has no id that matches the stored one, but its link does.
 // Read in one go: the run used to open the page of every IT job again, 29 of
 // its minutes.
+// `vague`: stored as "3 Locations" before 2026-12-23; read once more to name
+// the places.
+const VAGUE = /^\d+ locations\b/i;
 async function storedByLink() {
   const links = new Map();
+  const vague = new Set();
   let last = null;
   for (;;) {
-    let q = supabase.from("jobs").select("id, source_job_id, apply_url").eq("source", "workday");
+    let q = supabase.from("jobs").select("id, source_job_id, apply_url, location").eq("source", "workday");
     if (last) q = q.gt("id", last);
     const { data, error } = await q.order("id").limit(1000);
     if (error) {
       console.error(`⚠ stored-link lookup failed, reading every page: ${error.message}`);
-      return new Map();
+      return { links: new Map(), vague };
     }
-    for (const r of data) links.set(r.apply_url, r.source_job_id);
-    if (data.length < 1000) return links;
+    for (const r of data) {
+      links.set(r.apply_url, r.source_job_id);
+      if (VAGUE.test(r.location || "")) vague.add(r.apply_url);
+    }
+    if (data.length < 1000) return { links, vague };
     last = data[data.length - 1].id;
   }
 }
@@ -336,7 +346,7 @@ async function run() {
     console.log(`⚙ ONLY_COMPANIES active — ${selectedCompanies.length} of ${companies.length} tenants\n`);
   }
 
-  const links = await storedByLink();
+  const { links, vague } = await storedByLink();
   const skip = skipList(`workday-${(process.env.WORKDAY_PART || "all").replace("/", "of")}`);
 
   // `name` (optional) is what job cards show; `company` is the Workday tenant.
@@ -374,7 +384,9 @@ async function run() {
       const held = wanted.filter((l) => links.has(linkOf(l)));
       const known = await confirmStored("workday", held.map((l) => links.get(linkOf(l))));
       stats.known += known.size;
-      const toRead = wanted.filter((l) => !known.has(links.get(linkOf(l))) && !skip.has(linkOf(l)));
+      const toRead = await withinRoom(
+        wanted.filter((l) => !skip.has(linkOf(l)) && (!known.has(links.get(linkOf(l))) || vague.has(linkOf(l)))),
+      );
       console.log(`   ${wanted.length} IT, ${known.size} stored, ${toRead.length} to read`);
 
       const normalized = [];
@@ -395,6 +407,13 @@ async function run() {
               skip.add(applyUrl);
               continue;
             }
+            if (isTooOld(normalizedJob.posted_date)) {
+              runStats.tooOld++;
+              skip.add(applyUrl, 90);
+              continue;
+            }
+            // The page doesn't name them either: don't try again for a while.
+            if (VAGUE.test(normalizedJob.location)) skip.add(applyUrl);
             normalized.push(normalizedJob);
             stats.processed++;
           }

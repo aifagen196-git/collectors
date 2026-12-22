@@ -8,7 +8,7 @@ import { normalizeOracle } from "./normalize/normalizeOracle.js";
 import companies from "./config/oracleCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs as saveJobRows, deactivateWhere, confirmStored } from "../processors/saveJobs.js";
+import { saveJobs as saveJobRows, deactivateWhere, confirmStored, withinRoom } from "../processors/saveJobs.js";
 import { companyName } from "../processors/companyNames.js";
 import { isTooOld } from "../processors/freshness.js";
 import { runStats } from "../processors/runStats.js";
@@ -215,7 +215,7 @@ async function run() {
       // Stored jobs only need confirming; the details of the rest are read.
       const known = await confirmStored("oracle", wanted.map((l) => `${company}:${l.Id}`));
       stats.known = (stats.known || 0) + known.size;
-      const toRead = wanted.filter((l) => !known.has(`${company}:${l.Id}`));
+      const toRead = await withinRoom(wanted.filter((l) => !known.has(`${company}:${l.Id}`)));
 
       const normalized = [];
       let idx = 0;

@@ -11,6 +11,10 @@ function cleanDescription(html = "") {
     .trim();
 }
 
+const MAX_PLACES = 4;
+const placeNames = (places) =>
+  places.slice(0, MAX_PLACES).join(" / ") + (places.length > MAX_PLACES ? ` + ${places.length - MAX_PLACES} more` : "");
+
 /**
  * @param {object} listing - one entry from the /jobs list endpoint
  * @param {object} detail - the /job/{externalPath} detail response
@@ -30,7 +34,13 @@ export async function normalizeWorkday(listing, detail, company, applyUrl) {
   // isUsJob() checks rather than relying solely on the LLM-inferred country
   // in `profile`.
   const countryName = info.country?.descriptor || "";
-  const location = [listing.locationsText, countryName].filter(Boolean).join(", ");
+  // The list says "3 Locations" where the page names them.
+  const places = [info.location, ...(info.additionalLocations || [])].filter(Boolean);
+  const listed = /^\d+ locations$/i.test(listing.locationsText || "") ? placeNames(places) : "";
+  const place = listed || listing.locationsText || "";
+  // "Boston, MA, USA" doesn't need the country again.
+  const hasCountry = countryName === "United States of America" && /\b(?:USA|United States)\b/.test(place);
+  const location = [place, hasCountry ? "" : countryName].filter(Boolean).join(", ");
 
   return {
     title: info.title || listing.title,

@@ -11,6 +11,7 @@ import { dedupeJobs, jobFingerprint } from "./fingerprint.js";
 import { isTooOld, postedCutoff } from "./freshness.js";
 import { runStats } from "./runStats.js";
 import { companyName } from "./companyNames.js";
+import { plainText } from "./plainText.js";
 
 /**
  * Of the given source_job_ids, which does this source ALREADY have stored
@@ -502,6 +503,25 @@ export async function roomForJobs() {
   return Math.max(0, MAX_TOTAL_JOBS - count);
 }
 
+async function placesLeft(needed) {
+  if (room < needed || Date.now() - countedAt >= RECOUNT_MS) {
+    room = await roomForJobs();
+    countedAt = Date.now();
+  }
+  return room;
+}
+
+/**
+ * Of the new jobs a collector is about to open pages for, the ones there are
+ * places for. The rest are counted as turned away; a later run gets them.
+ */
+export async function withinRoom(list) {
+  if (!list.length) return list;
+  const fits = list.slice(0, await placesLeft(list.length));
+  runStats.full += list.length - fits.length;
+  return fits;
+}
+
 /**
  * Every save of job rows goes through here. Of the given rows, returns the
  * ones to write:
@@ -524,7 +544,13 @@ async function sortOut(rows, { changed = false } = {}) {
   let unchanged = 0;
   const fresh = [];
   for (const given of recent) {
-    const row = { ...given, company: companyName(given.company) };
+    const row = {
+      ...given,
+      title: plainText(given.title),
+      company: companyName(plainText(given.company)),
+      location: plainText(given.location),
+      description: plainText(given.description),
+    };
     const held = await heldRow(row);
     if (!held) {
       fresh.push(row);
@@ -541,10 +567,7 @@ async function sortOut(rows, { changed = false } = {}) {
   }
 
   if (fresh.length) {
-    if (room < fresh.length || Date.now() - countedAt >= RECOUNT_MS) {
-      room = await roomForJobs();
-      countedAt = Date.now();
-    }
+    await placesLeft(fresh.length);
     const posted = (r) => Date.parse(r.posted_date) || 0;
     fresh.sort((a, b) => posted(b) - posted(a));
     const fits = fresh.slice(0, room);
