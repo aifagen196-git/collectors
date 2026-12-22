@@ -9,9 +9,10 @@
 //
 // Greenhouse exposes the real name on its board metadata endpoint
 // (/v1/boards/{slug} -> {name}), verified: scaleai -> "Scale AI". Ashby and
-// Lever expose no organization name on their public posting APIs, and
-// SmartRecruiters already returns job.company.name, so those fall back to a
-// deliberately conservative prettifier.
+// Lever leave the name out of their posting APIs, but the board's own page is
+// titled with it: cwsc -> "Computer World Services". SmartRecruiters returns
+// job.company.name. Anything else falls back to a deliberately conservative
+// prettifier.
 //
 // Results are cached on disk: resolving 432 Greenhouse boards on every run
 // would be 432 wasted requests a day.
@@ -22,34 +23,48 @@ import { fileURLToPath } from "node:url";
 import { apiClient as httpClient } from "../utils/httpClient.js";
 import withRetry from "./retry.js";
 import normalizeCompany from "./companyNormalizer.js";
+import { CACHE_DIR } from "./skipList.js";
 
-const dir = path.dirname(fileURLToPath(import.meta.url));
-const CACHE_FILE = path.resolve(dir, "../.company-cache.json");
-const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // names change very rarely
+const LEGACY_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.company-cache.json");
+const DAY = 24 * 60 * 60 * 1000;
+const CACHE_TTL_MS = 30 * DAY; // names change very rarely
+const UNRESOLVED_TTL_MS = 3 * DAY; // the board didn't answer; ask again soon
 
-let cache = null;
+// One file per source: collectors run side by side, and with a shared file
+// the last to finish would wipe out what the others had looked up.
+const caches = new Map(); // source -> { "source:slug": { name, at, resolved } }
+const fileOf = (source) => path.join(CACHE_DIR, `names-${source}.json`);
 
-function loadCache() {
-  if (cache) return cache;
+function readJson(file) {
   try {
-    cache = JSON.parse(fs.readFileSync(CACHE_FILE, "utf8"));
+    return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
-    cache = {};
+    return null;
   }
-  return cache;
 }
 
-function saveCache() {
-  try {
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 2));
-  } catch (e) {
-    console.error(`⚠ company cache write failed: ${e.message}`);
+function loadCache(source) {
+  if (!caches.has(source)) {
+    let cache = readJson(fileOf(source));
+    if (!cache) {
+      const old = readJson(LEGACY_FILE) || {};
+      cache = Object.fromEntries(Object.entries(old).filter(([k]) => k.startsWith(`${source}:`)));
+    }
+    caches.set(source, cache);
   }
+  return caches.get(source);
 }
 
 /** Flush pending cache writes — call once at the end of a collector run. */
 export function persistCompanyCache() {
-  if (cache) saveCache();
+  for (const [source, cache] of caches) {
+    try {
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      fs.writeFileSync(fileOf(source), JSON.stringify(cache));
+    } catch (e) {
+      console.error(`⚠ company cache write failed: ${e.message}`);
+    }
+  }
 }
 
 // Suffixes that are reliably their own word in a slug. Anything not on this
@@ -80,7 +95,24 @@ export function prettifySlug(slug = "") {
   return lower[0].toUpperCase() + lower.slice(1);
 }
 
+// A board page's <title>, without the "Jobs" the ATS adds.
+async function pageTitle(url) {
+  const res = await withRetry(() => httpClient.get(url, { timeout: 15000 }), { maxRetries: 1 });
+  const title = String(res.data).match(/<title>([^<]{1,120})<\/title>/i)?.[1] || "";
+  const name = title
+    .replace(/&amp;/g, "&")
+    .replace(/&#x27;|&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+(?:jobs|careers)\s*$/i, "")
+    .trim();
+  // An error or empty page is titled with the ATS itself.
+  return /^(?:jobs|careers|ashby|lever|not found|404.*)?$/i.test(name) ? null : name;
+}
+
 const RESOLVERS = {
+  ashby: (slug) => pageTitle(`https://jobs.ashbyhq.com/${slug}`),
+  lever: (slug) => pageTitle(`https://jobs.lever.co/${slug}`),
+
   async greenhouse(slug) {
     const res = await withRetry(
       () =>
@@ -103,10 +135,10 @@ export async function resolveCompanyName(slug, source) {
   const raw = String(slug || "").trim();
   if (!raw) return "";
 
-  const c = loadCache();
+  const c = loadCache(source);
   const key = `${source}:${raw.toLowerCase()}`;
   const hit = c[key];
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.name;
+  if (hit && Date.now() - hit.at < (hit.resolved ? CACHE_TTL_MS : UNRESOLVED_TTL_MS)) return hit.name;
 
   let name = null;
   const resolver = RESOLVERS[source];
@@ -118,9 +150,17 @@ export async function resolveCompanyName(slug, source) {
     }
   }
 
+  // Couldn't ask just now: better the name from last month than a new one.
+  if (!name && hit?.resolved) return hit.name;
   const display = normalizeCompany(name || "") || prettifySlug(raw);
   c[key] = { name: display, at: Date.now(), resolved: Boolean(name) };
   return display;
+}
+
+/** The name found for a board earlier, however long ago; null if never. */
+export function knownCompanyName(slug, source) {
+  const hit = loadCache(source)[`${source}:${String(slug || "").trim().toLowerCase()}`];
+  return hit?.resolved ? hit.name : null;
 }
 
 /** Resolve many slugs, reusing the cache and writing it once at the end. */

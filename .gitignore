@@ -17,6 +17,7 @@ dist/
 # and the company-name resolution cache (companyEnrichment.js).
 .*-search-state.json
 .company-cache.json
+.collector-cache/
 logs/
 
 # Debug/scratch fixtures produced while testing live against a target site —

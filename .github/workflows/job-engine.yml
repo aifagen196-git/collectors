@@ -36,22 +36,20 @@ name: job-engine collectors
 # RemoteOK, Web3Career, WorkingNomads, Jobicy, Jobvertise, Arbeitnow,
 # Rippling, RemoteLanders, AuthenticJobs, Gem, Phenom, PrimeVendors, Eightfold,
 # Radancy — the last four cover ~70 vendors and large employers, listed in
-# collectors/config and primevendors.js) also need no secrets and are
-# folded into `npm run all` via `npm run all-new-free`. Workday runs as its
-# own step below. Off the schedule (2026-11-10): Muse (public API shut down),
+# collectors/config and primevendors.js) also need no secrets and are part of
+# `npm run all`. Off the schedule (2026-11-10): Muse (public API shut down),
 # HiringCafe (Cloudflare challenge; robots.txt disallows its search pages),
 # SuccessFactors (SAP left it; sap.js replaces it).
 #
 # 6 more (Adzuna, Careerjet, Findwork, Jooble, JSearch, USAJobs) need a
-# free-tier API key each; `npm run all-new-paid` (package.json) already
-# chains all six with `|| true` after each, so a source with no key configured
-# yet just skips itself instead of failing the step. Add secrets as you get
+# free-tier API key each. They are in `npm run all` marked OPTIONAL, so a
+# source with no key configured yet just skips itself. Add secrets as you get
 # them — an unconfigured source is a clean no-op, not a broken workflow:
 #   ADZUNA_APP_ID, ADZUNA_APP_KEY   — https://developer.adzuna.com
-#     NOT in all-new-paid (2026-11-10): Adzuna's terms allow a revenue-
+#     NOT in `npm run all` (2026-11-10): Adzuna's terms allow a revenue-
 #     generating product only a 14-day trial (for checking the data), then a
 #     licence agreement, and every job shown must carry an "Adzuna" link.
-#     Put adzuna.js back in all-new-paid once there is a licence and job
+#     Put adzuna.js back once there is a licence and job
 #     cards show that link.
 #   CAREERJET_API_KEY               — https://www.careerjet.com/partners/api/
 #   FINDWORK_API_KEY                — https://findwork.dev/developers/
@@ -67,6 +65,11 @@ on:
   schedule:
     - cron: "0 */6 * * *"
   workflow_dispatch: {} # lets you trigger a run manually from the Actions tab
+
+# Two runs at once would fight over the same places in the job table.
+concurrency:
+  group: collectors
+  cancel-in-progress: false
 
 jobs:
   collect:
@@ -108,62 +111,32 @@ jobs:
 
       - run: npm ci
 
+      # Company names already looked up and pages already found to be no use.
+      # Without it a run still works; it only reads more.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .collector-cache
+          key: collector-cache-${{ github.run_id }}
+          restore-keys: collector-cache-
+
+      # Everything in one go, three at a time (scripts/runSequence.mjs). It
+      # first hides the oldest postings so new ones have a place. One that
+      # hangs is stopped after 45 minutes and the rest carry on. Workday comes
+      # in two halves, each with its own employers; MAX_LISTINGS_PER_COMPANY
+      # keeps one giant employer from using up its time. Sources that need a
+      # key or a paid account skip themselves when it isn't set.
       - name: Run all collectors
+        env:
+          MAX_LISTINGS_PER_COMPANY: "600"
         run: npm run all
 
-      - name: Run sources that need a paid third-party account (ziprecruiter/monster)
-        # Not folded into `npm run all` — both need a paid account this repo
-        # doesn't have configured yet (ZipRecruiter: pending partner
-        # approval; Monster: needs a Bright Data account). Each skips itself
-        # cleanly if its own secrets are unset. GitHub Actions runs a
-        # multi-line `run:` under `bash -e`, so `|| true` after each line is
-        # required — without it, a REAL failure in one (as opposed to its
-        # own graceful unconfigured-skip, which exits 0) would stop the rest
-        # of this step from running at all, exactly like chaining with `&&`
-        # would.
-        if: always()
-        run: |
-          npm run ziprecruiter || true
-          npm run monster || true
-
-      - name: Run sources that need a free-tier API key (Adzuna/Careerjet/Findwork/Jooble/JSearch/USAJobs)
-        # `all-new-paid` already chains all six with `|| true` after each
-        # (package.json), so any source whose secret hasn't been added yet
-        # just skips itself cleanly instead of failing the step.
-        if: always()
-        run: npm run all-new-paid
-
       - name: Deactivate expired jobs and purge old inactive rows
-        # Still run this even if one collector above failed partway through
-        # `npm run all` (its steps are chained with &&) — a stalled ATS board
-        # shouldn't also block the cleanup pass.
+        # Also when a collector above failed.
         if: always()
         run: npm run cleanup
 
-      - name: Run Workday (heavy — isolated, time-boxed, best-effort)
-        # Workday is NOT in `npm run all` — a single big tenant (a global
-        # pharma) has thousands of postings, and workday.js fetches details
-        # for every listing before filtering to US-only, so an uncapped run
-        # spends 80+ minutes here and blew the whole job's 180-min timeout
-        # (it was the very last collector in the chain, so 41 others had
-        # already run fine — see the run from 2026-09-10). Given its own
-        # step with `if: always()` it can't block the reliable collectors or
-        # the cleanup above; MAX_LISTINGS_PER_COMPANY caps each tenant and
-        # `timeout` hard-stops the step. `|| true` so a timeout/failure here
-        # doesn't fail the whole workflow.
-        #
-        # Split in two (2026-11-18): the tenant list grew from 45 to 89, and
-        # one 30-minute step no longer fits them all. WORKDAY_PART takes every
-        # other tenant, and each half only deactivates its own tenants' jobs.
+      - uses: actions/cache/save@v4
         if: always()
-        env:
-          MAX_LISTINGS_PER_COMPANY: "300"
-          WORKDAY_PART: "1/2"
-        run: timeout 30m npm run workday || true
-
-      - name: Run Workday, second half
-        if: always()
-        env:
-          MAX_LISTINGS_PER_COMPANY: "300"
-          WORKDAY_PART: "2/2"
-        run: timeout 30m npm run workday || true
+        with:
+          path: .collector-cache
+          key: collector-cache-${{ github.run_id }}

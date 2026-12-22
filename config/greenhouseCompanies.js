@@ -14,9 +14,7 @@ const companies = [
   "a1msolutions", // 1
   "abacus", // 20
   "abbyy", // 0
-  "abc", // 1
   "abclegalservices", // 9
-  "abnormalsecurity", // 12
   "accela", // 1
   "accenturefederalservices", // 543
   "aclu", // 3
@@ -51,7 +49,6 @@ const companies = [
   "amarok", // 0
   "americaninstitutesforresearch", // 4
   "amity", // 0
-  "amount", // 2
   "amperity", // 3
   "amwell", // 1
   "anaplan", // 10
@@ -60,7 +57,6 @@ const companies = [
   "aperiatechnologies", // 2
   "apiphani", // 4
   "apollo", // 0
-  "apolloio", // 12
   "appdirect", // 3
   "appfire", // 1
   "appian", // 34
@@ -72,7 +68,6 @@ const companies = [
   "arco", // 61
   "arizeai", // 8
   "armada", // 10
-  "armissecurity", // 0
   "armorcode", // 0
   "array", // 6
   "artofproblemsolving", // 10
@@ -141,7 +136,6 @@ const companies = [
   "broadwayventures", // 4
   "bugcrowd", // 6
   "buildkite", // 2
-  "buildops", // 4
   "builtin", // 1
   "butterflynetwork", // 6
   "cais", // 5
@@ -190,7 +184,6 @@ const companies = [
   "coinbase", // 122
   "colabsoftware", // 6
   "collibra", // 8
-  "comet", // 0
   "commercetools", // 0
   "commvault", // 4
   "complyadvantage", // 0
@@ -284,7 +277,6 @@ const companies = [
   "epirus", // 13
   "eplusinc", // 21
   "equalexperts", // 0
-  "espresa", // 0
   "esri", // 196
   "ethos", // 0
   "ethoslife", // 12
@@ -332,7 +324,6 @@ const companies = [
   "focused", // 12
   "foliahealth", // 0
   "forbes", // 1
-  "forcetherapeutics", // 1
   "form3", // 1
   "formlabs", // 59
   "forter", // 0
@@ -355,7 +346,6 @@ const companies = [
   "generatebiomedicines", // 4
   "genesis", // 0
   "genevatrading", // 6
-  "getyourguide", // 0
   "ghost", // 0
   "ginkgobioworks", // 9
   "gitlab", // 47
@@ -397,7 +387,6 @@ const companies = [
   "hiddenlayer", // 3
   "highradius", // 6
   "himarley", // 4
-  "hive", // 1
   "honeycomb", // 7
   "hopscotch", // 0
   "hopskipdrive", // 3
@@ -595,7 +584,6 @@ const companies = [
   "nuvem", // 3
   "observeai", // 1
   "obsidiansecurity", // 4
-  "ocrolusinc", // 2
   "octave", // 2
   "octus", // 4
   "oddball", // 9

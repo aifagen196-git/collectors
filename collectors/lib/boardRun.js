@@ -13,7 +13,10 @@ import { createClient } from "@supabase/supabase-js";
 import { isUsJob } from "./isUsJob.js";
 import { isDomainJob } from "./isDomainJob.js";
 import { dedupeJobs, jobFingerprint } from "../../processors/fingerprint.js";
-import { saveJobs, deactivateMissing, fetchEnrichedJobIds, roomForJobs } from "../../processors/saveJobs.js";
+import { saveJobs, deactivateMissing, fetchEnrichedJobIds, roomForJobs, confirmStored } from "../../processors/saveJobs.js";
+import { isTooOld } from "../../processors/freshness.js";
+import { runStats } from "../../processors/runStats.js";
+import { skipList } from "../../processors/skipList.js";
 
 dotenv.config({ path: ".env" });
 
@@ -98,39 +101,9 @@ export function jobPostingLd(html) {
   return null;
 }
 
-/** Keep stored jobs live without touching their description. */
-async function refresh(source, ids, stats) {
-  for (let i = 0; i < ids.length; i += 50) await refreshChunk(source, ids.slice(i, i + 50), stats);
-}
-
-async function refreshChunk(source, ids, stats) {
-  const now = Date.now();
-  const { error } = await db()
-    .from("jobs")
-    .update({
-      is_active: true,
-      last_seen: new Date(now).toISOString(),
-      expires_at: new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString(),
-    })
-    .eq("source", source)
-    .in("source_job_id", ids);
-  if (!error) {
-    stats.refreshed += ids.length;
-    return;
-  }
-  if (/statement timeout/i.test(error.message) && ids.length > 5) {
-    const mid = Math.ceil(ids.length / 2);
-    await refreshChunk(source, ids.slice(0, mid), stats);
-    await refreshChunk(source, ids.slice(mid), stats);
-    return;
-  }
-  stats.failed += ids.length;
-  console.error(`⚠ refresh of ${ids.length} known jobs failed: ${error.message}`);
-}
-
 /** Add teaser-only rows if new; never write a teaser over a stored job. */
 async function saveTeasers(source, rows, stats) {
-  const { unique } = dedupeJobs(rows);
+  const { unique } = dedupeJobs(rows.filter((r) => !isTooOld(r.posted_date)));
   for (let i = 0; i < unique.length; i += 50) {
     const batch = unique.slice(i, i + 50);
     const { data, error } = await db()
@@ -144,7 +117,7 @@ async function saveTeasers(source, rows, stats) {
     }
     const added = new Set(data.map((d) => d.source_job_id));
     stats.teasers += added.size;
-    await refresh(source, batch.map((r) => r.source_job_id).filter((x) => !added.has(x)), stats);
+    await confirmStored(source, batch.map((r) => r.source_job_id).filter((x) => !added.has(x)));
   }
 }
 
@@ -206,7 +179,9 @@ function shuffle(list) {
  *   teaser     save jobs whose page wasn't read, from the listing alone
  *   group      sites behind the same front door; never read at the same time
  *   A listed job may carry `place` (a city from its link). When a job turns
- *   out to be abroad, the run skips the other jobs from that place.
+ *   out to be abroad, the run skips the other jobs from that place. It may
+ *   also carry `posted` (a date): a job that is too old is then left out
+ *   without opening its page.
  *              A refusal (403/429) stops the whole group for this run.
  * @param {number} [opts.parallel] how many sites to read side by side
  * @param {number} [opts.siteBudget]  new pages per site per run
@@ -223,8 +198,10 @@ export async function runBoards({
   const groups = new Map(); // group key -> { left, refused }
   const stats = {
     sites: sites.length, listed: 0, offDomain: 0, nonUs: 0, reposts: 0, known: 0, read: 0,
-    readFailed: 0, leftForLater: 0, noRoom: 0, teasers: 0, refreshed: 0, saved: 0, failed: 0,
+    readFailed: 0, leftForLater: 0, noRoom: 0, tooOld: 0, skipped: 0, teasers: 0, saved: 0, failed: 0,
   };
+  // Pages already opened that were abroad, too old or empty.
+  const skip = skipList(source);
   const listedIds = new Set(); // still listed and passing the filters
   const listed = new Set(); // everything listed
   const failed = new Set(); // listing failed outright
@@ -273,6 +250,7 @@ export async function runBoards({
       listed.add(job.id);
       if (!isDomainJob(job.title) || MANUAL_WORK.test(job.title)) stats.offDomain++;
       else if (job.location && !isUsJob({ location: job.location })) stats.nonUs++;
+      else if (isTooOld(job.posted)) stats.tooOld++;
       else keep.push(job);
     }
     for (const job of keep) listedIds.add(job.id);
@@ -281,11 +259,13 @@ export async function runBoards({
     const distinct = dropReposts(keep, known, site.company);
     // Random order: sitemaps keep closed jobs whose page never yields a
     // posting, and in a fixed order those would use up the cap every run.
-    const fresh = shuffle(distinct.filter((j) => !known.has(j.id)));
+    const unread = distinct.filter((j) => !known.has(j.id));
+    const fresh = shuffle(unread.filter((j) => !skip.has(j.id)));
+    stats.skipped += unread.length - fresh.length;
     stats.known += known.size;
     stats.reposts += keep.length - distinct.length;
     log(`${listing.jobs.length} listed · ${keep.length} US IT · ${keep.length - distinct.length} reposts · ${known.size} stored · ${fresh.length} new`);
-    if (!dryRun) await refresh(source, [...known], stats);
+    if (!dryRun) await confirmStored(source, known);
 
     let rows = [];
     const teasers = [];
@@ -321,7 +301,11 @@ export async function runBoards({
         try {
           detail = await site.detail(job);
           if (detail) stats.read++;
-          else stats.readFailed++;
+          else {
+            stats.readFailed++;
+            // Closed, or not filled in yet. (Teaser sites save it anyway.)
+            if (!site.teaser) skip.add(job.id, 3);
+          }
           refusals = 0;
         } catch (err) {
           stats.readFailed++;
@@ -339,8 +323,11 @@ export async function runBoards({
         if (!isUsJob(row)) {
           stats.nonUs++;
           if (job.place) abroad.add(job.place);
-        }
-        else {
+          if (detail) skip.add(job.id);
+        } else if (isTooOld(row.posted_date)) {
+          stats.tooOld++;
+          if (detail) skip.add(job.id, 90);
+        } else {
           room--;
           (detail ? rows : teasers).push(row);
         }
@@ -376,7 +363,9 @@ export async function runBoards({
   console.log(`\n✅ ${source} collector finished`);
   console.table(stats);
   if (failed.size + short.size === sites.length && !listed.size) throw new Error(`every ${source} site failed to list`);
-  // No `saved` here: runLog then counts every job this run touched, which
-  // includes the refreshed ones.
+  runStats.tooOld += stats.tooOld;
+  runStats.full += stats.noRoom;
+  // No `saved` here: runLog then counts every job this run confirmed, which
+  // includes the ones that needed no writing.
   return { failed: stats.failed };
 }

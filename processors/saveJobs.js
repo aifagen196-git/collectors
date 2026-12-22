@@ -8,6 +8,9 @@
 
 import { getSupabase } from "../collectors/runtime.js";
 import { dedupeJobs, jobFingerprint } from "./fingerprint.js";
+import { isTooOld, postedCutoff } from "./freshness.js";
+import { runStats } from "./runStats.js";
+import { companyName } from "./companyNames.js";
 
 /**
  * Of the given source_job_ids, which does this source ALREADY have stored
@@ -136,17 +139,147 @@ export async function retireExpired(source) {
 const DEACTIVATE_CHUNK = Number(process.env.DEACTIVATE_CHUNK || 50);
 const DEACTIVATE_PAGE = 1000;
 
-async function updateIdsWithSplit(sb, ids) {
-  const { error } = await sb.from("jobs").update({ is_active: false }).in("id", ids);
+async function updateIdsWithSplit(sb, ids, change = () => ({ is_active: false })) {
+  const { error } = await sb.from("jobs").update(change()).in("id", ids);
   if (!error) return { done: ids.length, error: null };
   if (isStatementTimeout(error) && ids.length > 1) {
     const mid = Math.ceil(ids.length / 2);
-    const a = await updateIdsWithSplit(sb, ids.slice(0, mid));
+    const a = await updateIdsWithSplit(sb, ids.slice(0, mid), change);
     if (a.error) return a;
-    const b = await updateIdsWithSplit(sb, ids.slice(mid));
+    const b = await updateIdsWithSplit(sb, ids.slice(mid), change);
     return { done: a.done + b.done, error: b.error };
   }
   return { done: 0, error: error.message };
+}
+
+async function updateIds(ids, change) {
+  const sb = getSupabase();
+  let done = 0;
+  for (let i = 0; i < ids.length; i += DEACTIVATE_CHUNK) {
+    const r = await updateIdsWithSplit(sb, ids.slice(i, i + DEACTIVATE_CHUNK), change);
+    done += r.done;
+    if (r.error) return { done, error: r.error };
+  }
+  return { done, error: null };
+}
+
+// Confirming a job doesn't rewrite it, so rows stored under an employer's
+// code before companyNames.js knew it get their name here.
+async function fixNames(rows) {
+  const byName = new Map();
+  for (const h of rows) {
+    const name = companyName(h.company);
+    if (name !== h.company) byName.set(name, [...(byName.get(name) || []), h]);
+  }
+  for (const [company, held] of byName) {
+    const { done, error } = await updateIds(held.map((h) => h.id), () => ({ company }));
+    if (error) return console.error(`⚠ naming ${company} failed: ${error}`);
+    for (const h of held.slice(0, done)) h.company = company;
+  }
+}
+
+// =============================================
+// WHAT IS ALREADY STORED
+// =============================================
+
+// Rewriting a row, even just its last_seen, rewrites its entries in all 14
+// indexes, and the full-text one holds every word of the description. Every
+// run used to rewrite every open job (~28,000 rows, four times a day), which
+// tripled that index in five days (47 -> 154 MB, 2026-12-17 to 22) and pushed
+// the database to 494 of its 500 MB. So a stored job is written again only
+// once it hasn't been confirmed for REFRESH_HOURS. With a run every 6 hours
+// or so that keeps last_seen within a day, which most collectors need (they
+// hide jobs not seen for 24 hours) and the admin's "Jobs, 24h" counts.
+const REFRESH_HOURS = Math.min(20, Number(process.env.REFRESH_HOURS || 14));
+const HOUR = 60 * 60 * 1000;
+
+const nowSeen = () => {
+  const now = Date.now();
+  return {
+    is_active: true,
+    last_seen: new Date(now).toISOString(),
+    expires_at: new Date(now + 30 * 24 * HOUR).toISOString(),
+  };
+};
+
+const storedBySource = new Map(); // source -> Promise<Map|null>
+
+/**
+ * Every stored job of a source, read once per run:
+ * source_job_id -> { id, company, active, seen, posted, created }.
+ * null when the lookup failed; callers then treat jobs as not known.
+ */
+export function storedJobs(source) {
+  if (!storedBySource.has(source)) storedBySource.set(source, loadStored(source));
+  return storedBySource.get(source);
+}
+
+async function loadStored(source) {
+  const sb = getSupabase();
+  const map = new Map();
+  let last = null;
+  for (;;) {
+    let q = sb
+      .from("jobs")
+      .select("id, source_job_id, company, is_active, last_seen, posted_date, created_at")
+      .eq("source", source);
+    if (last) q = q.gt("id", last);
+    const { data, error } = await q.order("id").limit(1000);
+    if (error) {
+      console.error(`⚠ stored-job lookup failed for ${source}: ${error.message}`);
+      return null;
+    }
+    for (const r of data) {
+      map.set(String(r.source_job_id), {
+        id: r.id,
+        company: r.company,
+        active: r.is_active,
+        seen: Date.parse(r.last_seen) || 0,
+        posted: r.posted_date,
+        created: r.created_at,
+      });
+    }
+    if (data.length < 1000) return map;
+    last = data[data.length - 1].id;
+  }
+}
+
+const confirmedLately = (held) => held.active && Date.now() - held.seen < REFRESH_HOURS * HOUR;
+// An undated job counts from the day it was added.
+const heldTooOld = (held) => isTooOld(held.posted || held.created);
+
+/**
+ * For collectors that must open a page per job: which of these listed jobs
+ * are stored already, so their page needn't be read again? Marks them as
+ * still open (a hidden one that is listed again comes back). Jobs that are
+ * too old are included, untouched: reading their page would only have it
+ * thrown away again.
+ *
+ * @param {string} source
+ * @param {Iterable<string>} ids - source_job_id of listed jobs
+ * @returns {Promise<Set<string>>}
+ */
+export async function confirmStored(source, ids) {
+  const known = new Set();
+  const stored = await storedJobs(source);
+  if (!stored) return known;
+  const due = [];
+  for (const id of ids) {
+    const held = stored.get(String(id));
+    if (!held) continue;
+    known.add(String(id));
+    if (heldTooOld(held)) runStats.tooOld++;
+    else if (confirmedLately(held)) runStats.unchanged++;
+    else due.push(held);
+  }
+  const { done, error } = await updateIds(due.map((h) => h.id), nowSeen);
+  if (error) {
+    failedSavesThisRun += due.length - done;
+    console.error(`⚠ confirming stored ${source} jobs failed after ${done}: ${error}`);
+  }
+  for (const h of due.slice(0, done)) Object.assign(h, { active: true, seen: Date.now() });
+  await fixNames(due.slice(0, done));
+  return known;
 }
 
 // A board counts as gone once it has failed in this many runs spread over at
@@ -251,7 +384,7 @@ export async function deactivateMissing(source, listedIds, skipCompanies = new S
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await sb
       .from("jobs")
-      .select("id, source_job_id, company")
+      .select("id, source_job_id, company, last_seen, posted_date")
       .eq("source", source)
       .eq("is_active", true)
       .order("id")
@@ -263,6 +396,8 @@ export async function deactivateMissing(source, listedIds, skipCompanies = new S
     live.push(...data);
     if (data.length < PAGE) break;
   }
+
+  await confirmListed(source, live.filter((r) => listedIds.has(String(r.source_job_id))));
 
   const missing = live.filter(
     (r) => !listedIds.has(String(r.source_job_id)) && !skipCompanies.has(r.company),
@@ -282,18 +417,29 @@ export async function deactivateMissing(source, listedIds, skipCompanies = new S
     return 0;
   }
 
-  const ids = missing.map((r) => r.id);
-  let done = 0;
-  for (let i = 0; i < ids.length; i += DEACTIVATE_CHUNK) {
-    const r = await updateIdsWithSplit(sb, ids.slice(i, i + DEACTIVATE_CHUNK));
-    done += r.done;
-    if (r.error) {
-      console.error(`⚠ Deactivation failed after ${done} rows: ${r.error}`);
-      break;
-    }
-  }
+  const { done, error: hideError } = await updateIds(missing.map((r) => r.id));
+  if (hideError) console.error(`⚠ Deactivation failed after ${done} rows: ${hideError}`);
   console.log(`🗑 Deactivated ${done} ${source} jobs no longer listed (of ${live.length} live)`);
   return done;
+}
+
+// The nightly cleanup deletes any job not seen for 10 days. Collectors that
+// only save new and edited postings (Greenhouse, Remote Landers) never touch
+// the rest, so jobs that were still open were deleted, fetched again as new
+// and took the places of really new ones (1,365 of them on 2026-12-22).
+const CONFIRM_AFTER_DAYS = Number(process.env.CONFIRM_AFTER_DAYS || 3);
+const MAX_CONFIRMS = Number(process.env.MAX_CONFIRMS || 4000);
+
+async function confirmListed(source, rows) {
+  const before = Date.now() - CONFIRM_AFTER_DAYS * 24 * HOUR;
+  const due = rows
+    .filter((r) => (Date.parse(r.last_seen) || 0) < before && !isTooOld(r.posted_date))
+    .sort((a, b) => (Date.parse(a.last_seen) || 0) - (Date.parse(b.last_seen) || 0))
+    .slice(0, MAX_CONFIRMS);
+  if (!due.length) return;
+  const { done, error } = await updateIds(due.map((r) => r.id), nowSeen);
+  if (error) console.error(`⚠ confirming listed ${source} jobs failed after ${done}: ${error}`);
+  console.log(`👀 Confirmed ${done} ${source} jobs still listed`);
 }
 
 /**
@@ -313,19 +459,20 @@ export async function deactivateWhere(filter) {
   }
   const sb = getSupabase();
   let done = 0;
+  let before = null;
   for (;;) {
     const { data, error } = await filter(
       sb.from("jobs").select("id").eq("is_active", true),
     ).limit(DEACTIVATE_PAGE);
     if (error) return { done, error: error.message };
     if (!data?.length) return { done, error: null };
+    // The same page again means the updates aren't landing; don't loop.
+    if (data[0].id === before) return { done, error: "hidden jobs came back unchanged" };
+    before = data[0].id;
 
-    const ids = data.map((r) => r.id);
-    for (let i = 0; i < ids.length; i += DEACTIVATE_CHUNK) {
-      const r = await updateIdsWithSplit(sb, ids.slice(i, i + DEACTIVATE_CHUNK));
-      done += r.done;
-      if (r.error) return { done, error: r.error };
-    }
+    const r = await updateIds(data.map((d) => d.id));
+    done += r.done;
+    if (r.error) return { done, error: r.error };
     if (data.length < DEACTIVATE_PAGE) return { done, error: null };
   }
 }
@@ -336,8 +483,12 @@ export async function deactivateWhere(filter) {
 // 2026-12-17), but jobs coming and going bloat the search index: the same
 // 65,000 had reached 478 MB a day earlier. 55,000 leaves room for that. Raise
 // this only together with the plan.
-const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 55000);
-let room = null; // jobs that may still be added; null = not counted yet
+export const MAX_TOTAL_JOBS = Number(process.env.MAX_TOTAL_JOBS || 55000);
+// Several collectors run side by side and fill the same places, so a count
+// is only good for this long.
+const RECOUNT_MS = Number(process.env.ROOM_RECOUNT_MS || 60_000);
+let room = 0; // jobs that may still be added
+let countedAt = -Infinity;
 
 /** How many more jobs may be added to the table right now. */
 export async function roomForJobs() {
@@ -352,42 +503,92 @@ export async function roomForJobs() {
 }
 
 /**
- * Every save of job rows goes through here. Rows already stored always pass
- * (updates cost no space); new ones pass only while there is room.
+ * Every save of job rows goes through here. Of the given rows, returns the
+ * ones to write:
+ *   - posted too long ago (freshness.js): never
+ *   - stored, and confirmed within REFRESH_HOURS: not needed, unless the
+ *     caller knows they were edited (`changed`)
+ *   - stored otherwise: always (an update costs no space)
+ *   - new: while there is room, most recently posted first
+ * What was left out is counted in runStats.
  */
-export async function keepWithinLimit(rows) {
-  if (!rows.length) return rows;
-  // `room` counts every row as new, so it runs low early; recount when it does.
-  if (room === null || room < rows.length) room = await roomForJobs();
-  if (room >= rows.length) {
-    room -= rows.length;
-    return rows;
-  }
+export async function keepWithinLimit(rows, opts) {
+  return (await sortOut(rows, opts)).write;
+}
 
-  const stored = new Set();
-  const bySource = new Map();
-  for (const r of rows) bySource.set(r.source, [...(bySource.get(r.source) || []), r.source_job_id]);
-  for (const [source, ids] of bySource) {
-    for (let i = 0; i < ids.length; i += 100) {
-      const { data, error } = await getSupabase()
-        .from("jobs")
-        .select("source_job_id")
-        .eq("source", source)
-        .in("source_job_id", ids.slice(i, i + 100));
-      if (error) console.error(`⚠ stored-job lookup failed: ${error.message}`);
-      for (const d of data || []) stored.add(`${source}|${d.source_job_id}`);
+async function sortOut(rows, { changed = false } = {}) {
+  const recent = rows.filter((r) => !isTooOld(r.posted_date));
+  runStats.tooOld += rows.length - recent.length;
+
+  const write = [];
+  let unchanged = 0;
+  const fresh = [];
+  for (const given of recent) {
+    const row = { ...given, company: companyName(given.company) };
+    const held = await heldRow(row);
+    if (!held) {
+      fresh.push(row);
+      continue;
+    }
+    const next = keepFirstDate(row, held);
+    if (isTooOld(next.posted_date || held.created)) runStats.tooOld++;
+    else if (!changed && confirmedLately(held)) unchanged++;
+    else {
+      held.active = true;
+      held.seen = Date.now();
+      write.push(next);
     }
   }
-  const kept = rows.filter((r) => {
-    if (stored.has(`${r.source}|${r.source_job_id}`)) return true;
-    if (room <= 0) return false;
-    room--;
-    return true;
-  });
-  if (kept.length < rows.length) {
-    console.log(`   📦 job table is full (${MAX_TOTAL_JOBS}): ${rows.length - kept.length} new job(s) not added`);
+
+  if (fresh.length) {
+    if (room < fresh.length || Date.now() - countedAt >= RECOUNT_MS) {
+      room = await roomForJobs();
+      countedAt = Date.now();
+    }
+    const posted = (r) => Date.parse(r.posted_date) || 0;
+    fresh.sort((a, b) => posted(b) - posted(a));
+    const fits = fresh.slice(0, room);
+    room -= fits.length;
+    write.push(...fits);
+    const left = fresh.length - fits.length;
+    if (left) {
+      runStats.full += left;
+      console.log(`   📦 job table is full (${MAX_TOTAL_JOBS}): ${left} new job(s) not added`);
+    }
   }
-  return kept;
+  runStats.unchanged += unchanged;
+  return { write, unchanged };
+}
+
+// The stored copy of a row, if any. When the source's jobs couldn't be read in
+// one go, this row's id alone is looked up; if that fails too the row counts
+// as new, so it is only written while there is room.
+async function heldRow(row) {
+  const stored = await storedJobs(row.source);
+  if (stored) return stored.get(String(row.source_job_id));
+  const { data, error } = await getSupabase()
+    .from("jobs")
+    .select("id, is_active, last_seen, posted_date, created_at")
+    .eq("source", row.source)
+    .eq("source_job_id", row.source_job_id)
+    .maybeSingle();
+  if (error || !data) return null;
+  return {
+    id: data.id,
+    active: data.is_active,
+    seen: Date.parse(data.last_seen) || 0,
+    posted: data.posted_date,
+    created: data.created_at,
+  };
+}
+
+// Several boards give no date, and their normalizers fill in "now". That is
+// fair for a new job, but on every later save it made the job look posted
+// today, forever. Keep the date it was first stored with.
+function keepFirstDate(row, held) {
+  const posted = Date.parse(row.posted_date);
+  if (!held.posted || Number.isNaN(posted) || Date.now() - posted > HOUR) return row;
+  return Date.parse(held.posted) < posted ? { ...row, posted_date: held.posted } : row;
 }
 
 // 500-row upserts of full job descriptions intermittently trip
@@ -447,7 +648,8 @@ let failedSavesThisRun = 0;
  *
  * @param {object[]} rows
  * @param {object} [stats] - mutated in place: saved / failed / deduped
- * @param {{dedupe?: boolean, label?: string}} [opts]
+ * @param {{dedupe?: boolean, changed?: boolean}} [opts] - `changed`: these
+ *   jobs were edited on their board, so write them even if just confirmed
  * @returns {Promise<{saved:number, failed:number, deduped:number, attempted:number}>}
  */
 export async function saveJobs(rows = [], stats = {}, opts = {}) {
@@ -463,11 +665,15 @@ export async function saveJobs(rows = [], stats = {}, opts = {}) {
   }
   result.attempted = toSave.length;
 
+  // One pass over all of them, so that when places are short the newest jobs
+  // of the whole set get them, not those that happen to be listed first.
+  const { write: batch, unchanged } = await sortOut(toSave, { changed: opts.changed });
+  result.saved += unchanged; // still stored and still open
+  stats.saved = (stats.saved || 0) + unchanged;
+
   const sb = getSupabase();
-  for (let i = 0; i < toSave.length; i += CHUNK) {
-    const batch = await keepWithinLimit(toSave.slice(i, i + CHUNK));
-    if (!batch.length) continue;
-    await upsertWithSplit(sb, batch, stats, result);
+  for (let i = 0; i < batch.length; i += CHUNK) {
+    await upsertWithSplit(sb, batch.slice(i, i + CHUNK), stats, result);
   }
 
   return result;

@@ -9,7 +9,9 @@ import { normalizeAvature } from "./normalize/normalizeAvature.js";
 import companies from "./config/avatureCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { deactivateWhere, keepWithinLimit } from "../processors/saveJobs.js";
+import { confirmStored, deactivateWhere, keepWithinLimit } from "../processors/saveJobs.js";
+import { skipList } from "../processors/skipList.js";
+import { runStats } from "../processors/runStats.js";
 
 dotenv.config({ path: ".env" });
 
@@ -182,6 +184,12 @@ async function fetchAllListingUrls(portalBase) {
   return [...seen];
 }
 
+// A link reads /JobDetail/{Title-Words-Place}/{id}. The words only decide
+// which pages are worth opening; the page's own title is checked again.
+const jobIdOf = (url) => url.match(/\/(\d+)\/?(?:\?.*)?$/)?.[1] || url;
+const titleWords = (url) =>
+  decodeURIComponent(url.match(/\/JobDetail\/([^/?]+)\//)?.[1] || "").replace(/-+/g, " ").trim();
+
 // =============================================
 // FETCH JOB DETAIL
 // =============================================
@@ -208,13 +216,11 @@ async function fetchJobDetail(url, template) {
     const title =
       $('meta[property="og:title"]').attr("content") || $("h1").first().text().trim();
 
-    const idMatch = url.match(/\/(\d+)\/?(?:\?.*)?$/);
-
     return {
       title,
       location,
       descriptionHtml,
-      jobId: idMatch ? idMatch[1] : url,
+      jobId: jobIdOf(url),
     };
   } catch (err) {
     console.error(`❌ Failed details for ${url}`);
@@ -231,6 +237,8 @@ async function run() {
   console.log("🚀 Avature Collector Started");
   console.log("==========================================\n");
 
+  const skip = skipList("avature");
+
   for (const { company, portalBase, template } of companies) {
     try {
       stats.companies++;
@@ -242,13 +250,26 @@ async function run() {
         continue;
       }
 
-      const urls = await fetchAllListingUrls(portalBase);
-      stats.fetched += urls.length;
-
-      console.log(`\n🏢 ${company.toUpperCase()} (${urls.length} jobs)`);
+      const listed = await fetchAllListingUrls(portalBase);
+      stats.fetched += listed.length;
 
       // SearchJobs only ever lists currently-open postings, so no
-      // freshness pre-filter needed -- staleness handled below.
+      // freshness pre-filter needed -- staleness handled below. A page is
+      // read once: stored jobs are confirmed, and pages that were no use
+      // before are left alone.
+      const idOf = (url) => `${company}:${jobIdOf(url)}`;
+      const itJobs = listed.filter((url) => {
+        const words = titleWords(url);
+        if (!words || isDomainJob(words)) return true;
+        stats.offDomain = (stats.offDomain || 0) + 1;
+        return false;
+      });
+      const known = await confirmStored("avature", itJobs.map(idOf));
+      stats.known = (stats.known || 0) + known.size;
+      const urls = itJobs.filter((url) => !known.has(idOf(url)) && !skip.has(idOf(url)));
+
+      console.log(`\n🏢 ${company.toUpperCase()} (${listed.length} jobs, ${known.size} stored, ${urls.length} to read)`);
+
       const normalized = [];
       let idx = 0;
       await Promise.all(
@@ -264,10 +285,12 @@ async function run() {
             const normalizedJob = await normalizeAvature(detail, company, url);
             if (!isDomainJob(normalizedJob.title)) {
               stats.offDomain = (stats.offDomain || 0) + 1;
+              skip.add(idOf(url));
               continue;
             }
             if (!isUsJob(normalizedJob)) {
               stats.nonUs++;
+              skip.add(idOf(url));
               continue;
             }
             normalized.push(normalizedJob);

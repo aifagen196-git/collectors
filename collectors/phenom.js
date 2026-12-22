@@ -64,7 +64,7 @@ async function list(site) {
         const id = String(raw.jobSeqNo || `${site.company}:${raw.jobId}`);
         const location =
           raw.cityStateCountry || [raw.city, raw.state, raw.country].filter(Boolean).join(", ");
-        byId.set(id, { id, title: raw.title, location, raw });
+        byId.set(id, { id, title: raw.title, location, posted: raw.postedDate, raw });
       }
       from += r.page.length;
       await sleep(500);

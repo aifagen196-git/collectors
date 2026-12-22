@@ -5,7 +5,9 @@ import companies from "../config/smartrecruitersCompanies.js";
 import runPool from "../processors/workerPool.js";
 import withRetry from "../processors/retry.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
+import { saveJobs, deactivateMissing, confirmStored } from "../processors/saveJobs.js";
+import { isTooOld } from "../processors/freshness.js";
+import { runStats } from "../processors/runStats.js";
 
 // SmartRecruiters public postings API, no key:
 //   GET https://api.smartrecruiters.com/v1/companies/{company}/postings
@@ -86,18 +88,25 @@ export default async function collectSmartRecruitersJobs() {
       stats.listed += jobs.length;
       for (const job of jobs) {
         listed.add(String(job.id));
-        if (isDomainJob(job.name)) {
+        if (!isDomainJob(job.name)) stats.offDomain++;
+        else if (isTooOld(job.releasedDate)) runStats.tooOld++;
+        else {
           listedIds.add(String(job.id));
           candidates.push(job);
-        } else stats.offDomain++;
+        }
       }
     },
     LIST_CONCURRENCY,
   );
   console.log(`📄 ${stats.listed} US postings, ${candidates.length} IT`);
 
+  // Stored jobs only need confirming; the details of the rest are read.
+  const known = await confirmStored("smartrecruiters", listedIds);
+  stats.known = known.size;
+  stats.saved += known.size;
+
   const rows = await runPool(
-    candidates,
+    candidates.filter((job) => !known.has(String(job.id))),
     async (job) => {
       const details = await fetchJobDetails(job);
       if (!details) {

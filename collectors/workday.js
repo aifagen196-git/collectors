@@ -8,7 +8,9 @@ import { normalizeWorkday } from "./normalize/normalizeWorkday.js";
 import companies from "./config/workdayCompanies.js";
 import { isUsJob, usFromLocation } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs as saveJobRows, deactivateWhere } from "../processors/saveJobs.js";
+import { saveJobs as saveJobRows, deactivateWhere, confirmStored } from "../processors/saveJobs.js";
+import { companyName } from "../processors/companyNames.js";
+import { skipList } from "../processors/skipList.js";
 
 dotenv.config({ path: ".env" });
 
@@ -84,6 +86,7 @@ const stats = {
   saved: 0,
   failed: 0,
   nonUs: 0,
+  known: 0,
 };
 
 // =============================================
@@ -300,6 +303,26 @@ async function fetchJobDetails(tenantBase, externalPath, attempt = 0) {
   }
 }
 
+// The listing has no id that matches the stored one, but its link does.
+// Read in one go: the run used to open the page of every IT job again, 29 of
+// its minutes.
+async function storedByLink() {
+  const links = new Map();
+  let last = null;
+  for (;;) {
+    let q = supabase.from("jobs").select("id, source_job_id, apply_url").eq("source", "workday");
+    if (last) q = q.gt("id", last);
+    const { data, error } = await q.order("id").limit(1000);
+    if (error) {
+      console.error(`⚠ stored-link lookup failed, reading every page: ${error.message}`);
+      return new Map();
+    }
+    for (const r of data) links.set(r.apply_url, r.source_job_id);
+    if (data.length < 1000) return links;
+    last = data[data.length - 1].id;
+  }
+}
+
 // =============================================
 // MAIN
 // =============================================
@@ -312,6 +335,9 @@ async function run() {
   if (ONLY_COMPANIES.length) {
     console.log(`⚙ ONLY_COMPANIES active — ${selectedCompanies.length} of ${companies.length} tenants\n`);
   }
+
+  const links = await storedByLink();
+  const skip = skipList(`workday-${(process.env.WORKDAY_PART || "all").replace("/", "of")}`);
 
   // `name` (optional) is what job cards show; `company` is the Workday tenant.
   for (const { company, host, siteId, name } of selectedCompanies) {
@@ -331,31 +357,42 @@ async function run() {
       // every listing here is current by definition — no freshness pre-filter
       // needed. The final last_seen-based deactivation pass handles staleness
       // across runs.
+      const linkOf = (listing) => `${applyBase}${listing.externalPath}`;
+      const wanted = listings.filter((listing) => {
+        if (!isDomainJob(listing.title)) {
+          stats.offDomain = (stats.offDomain || 0) + 1;
+          return false;
+        }
+        // "Bangalore, India" on the list row: no need for the details.
+        // ("3 Locations" and the like say nothing, so those are fetched.)
+        if (usFromLocation(listing.locationsText) === false) {
+          stats.nonUs++;
+          return false;
+        }
+        return true;
+      });
+      const held = wanted.filter((l) => links.has(linkOf(l)));
+      const known = await confirmStored("workday", held.map((l) => links.get(linkOf(l))));
+      stats.known += known.size;
+      const toRead = wanted.filter((l) => !known.has(links.get(linkOf(l))) && !skip.has(linkOf(l)));
+      console.log(`   ${wanted.length} IT, ${known.size} stored, ${toRead.length} to read`);
+
       const normalized = [];
       let idx = 0;
       await Promise.all(
-        Array.from({ length: Math.min(DETAIL_CONCURRENCY, listings.length) }, async () => {
-          while (idx < listings.length) {
-            const listing = listings[idx++];
-            if (!isDomainJob(listing.title)) {
-              stats.offDomain = (stats.offDomain || 0) + 1;
-              continue;
-            }
-            // "Bangalore, India" on the list row: no need for the details.
-            // ("3 Locations" and the like say nothing, so those are fetched.)
-            if (usFromLocation(listing.locationsText) === false) {
-              stats.nonUs++;
-              continue;
-            }
+        Array.from({ length: Math.min(DETAIL_CONCURRENCY, toRead.length) }, async () => {
+          while (idx < toRead.length) {
+            const listing = toRead[idx++];
             const details = await fetchJobDetails(tenantBase, listing.externalPath);
             if (!details) {
               stats.failed++;
               continue;
             }
-            const applyUrl = `${applyBase}${listing.externalPath}`;
+            const applyUrl = linkOf(listing);
             const normalizedJob = await normalizeWorkday(listing, details, name || company, applyUrl);
             if (!isUsJob(normalizedJob)) {
               stats.nonUs++;
+              skip.add(applyUrl);
               continue;
             }
             normalized.push(normalizedJob);
@@ -383,7 +420,7 @@ async function run() {
   const { done: count, error: deErr } = await deactivateWhere((q) => {
     q = q.lt("last_seen", staleCutoff).eq("source", "workday");
     return filtered
-      ? q.in("company", selectedCompanies.map((c) => c.name || c.company))
+      ? q.in("company", selectedCompanies.flatMap((c) => [c.name || c.company, companyName(c.name || c.company)]))
       : q;
   });
   if (deErr) console.error(`⚠ Deactivation pass failed after ${count} rows: ${deErr}`);

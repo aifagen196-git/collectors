@@ -41,7 +41,9 @@ export async function normalizeJob(job, company, details) {
 
     apply_url: job.absolute_url,
 
-    posted_date: job.updated_at,
+    // When it went up. updated_at moves with every edit, which made jobs
+    // posted months ago show as days old.
+    posted_date: job.first_published || job.updated_at,
 
     skills: profile.skills_required,
 

@@ -36,7 +36,6 @@ const companies = [
   "azul", // 3
   "backerkit", // 1
   "bazaarvoice", // 0
-  "beam", // 0
   "bellese", // 5
   "benchsci", // 0
   "biointellisense", // 2
@@ -48,12 +47,10 @@ const companies = [
   "bounteous", // 8
   "bpmcpa", // 5
   "brightmachines", // 2
-  "brightwheel", // 0
   "brilliant", // 2
   "canvasmedical", // 3
   "capitalsolutionsgroup", // 26
   "captivateiq", // 10
-  "carbonhealth", // 0
   "celestia", // 0
   "centrifuge", // 0
   "certik", // 5
@@ -95,7 +92,6 @@ const companies = [
   "eleks", // 3
   "ellevationeducation", // 3
   "emburse", // 2
-  "emitwise", // 0
   "enable", // 1
   "enablecomp", // 4
   "endpointclinical", // 2
@@ -103,7 +99,6 @@ const companies = [
   "ethena", // 1
   "everbridge", // 2
   "everlywell", // 2
-  "ezcater", // 0
   "fantom-corporation", // 49
   "farfetch", // 0
   "fi", // 3
@@ -113,7 +108,6 @@ const companies = [
   "findem", // 2
   "finix", // 9
   "firstup", // 0
-  "flatfile", // 0
   "floqast", // 14
   "fly", // 2
   "foodsmart", // 5
@@ -153,7 +147,6 @@ const companies = [
   "klearnow", // 2
   "knightwerx", // 2
   "kobie", // 6
-  "kraken", // 0
   "labelbox", // 0
   "lemon", // 0
   "lendbuzz", // 4
@@ -180,16 +173,13 @@ const companies = [
   "moonpay", // 4
   "multiplylabs", // 4
   "nango", // 0
-  "narmi", // 0
   "neon", // 0
   "netomi", // 3
   "nextech", // 3
   "nomihealth", // 1
   "nominal", // 0
   "noodle", // 1
-  "normalyze", // 0
   "npowermedicine", // 1
-  "oak9", // 0
   "odaseva", // 1
   "offchainlabs", // 4
   "oliverwyman", // 1
@@ -198,7 +188,6 @@ const companies = [
   "onit", // 2
   "openx", // 0
   "optionmetrics", // 5
-  "ottertune", // 0
   "outreach", // 3
   "pachama",
   "palantir", // 172
@@ -232,7 +221,6 @@ const companies = [
   "raya", // 6
   "redhorsecorp", // 55
   "redoxengine", // 0
-  "relay", // 3
   "restaurant365", // 5
   "revinate", // 1
   "rigetti", // 5
@@ -242,10 +230,8 @@ const companies = [
   "sanabenefits", // 1
   "saviynt", // 5
   "scaleway", // 0
-  "secureframe", // 3
   "sep", // 7
   "serverfarm", // 29
-  "shadow", // 0
   "shakudo", // 2
   "sierraclub", // 0
   "sila", // 8
@@ -275,7 +261,6 @@ const companies = [
   "thinkahead", // 41
   "thunkable", // 1
   "tinybird", // 0
-  "tonic", // 1
   "topazlabs", // 4
   "toptal", // 1
   "tractian", // 0
@@ -283,7 +268,6 @@ const companies = [
   "treering", // 2
   "trellis", // 0
   "trueml", // 1
-  "unify", // 9
   "uvcyber", // 7
   "veeva", // 142
   "velo3d", // 9

@@ -3,7 +3,10 @@ import { runCollector, getSupabase } from "./runtime.js";
 import { normalizeBasic } from "./normalize/normalizeBasic.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs, deactivateMissing } from "../processors/saveJobs.js";
+import { saveJobs, deactivateMissing, roomForJobs } from "../processors/saveJobs.js";
+import { isTooOld } from "../processors/freshness.js";
+import { runStats } from "../processors/runStats.js";
+import { skipList } from "../processors/skipList.js";
 
 // Remote Landers (remotelanders.com), a remote-jobs board. No API for us:
 // robots.txt disallows /api/ and filtered searches, but allows the job pages
@@ -22,6 +25,7 @@ const MAX_NEW_PER_RUN = Number(process.env.REMOTELANDERS_MAX_NEW || 300);
 const stats = {
   inSitemap: 0,
   alreadyStored: 0,
+  skipped: 0,
   offDomainSlug: 0,
   fetched: 0,
   pageFailed: 0,
@@ -96,6 +100,7 @@ export default async function collectRemoteLandersJobs() {
   const listedIds = new Set(slugs);
 
   const have = await storedIds();
+  const skip = skipList("remotelanders");
   const todo = [];
   for (const slug of slugs) {
     if (have.has(slug)) {
@@ -108,12 +113,19 @@ export default async function collectRemoteLandersJobs() {
       stats.offDomainSlug++;
       continue;
     }
+    if (skip.has(slug)) {
+      stats.skipped++;
+      continue;
+    }
     todo.push(slug);
   }
+  // No point opening pages whose jobs couldn't be added.
+  const room = todo.length ? await roomForJobs() : 0;
+  if (room < todo.length) console.log(`📦 room for only ${room} more jobs`);
   console.log(`📄 ${slugs.length} jobs in sitemap, ${have.size} stored, ${todo.length} new IT-looking to fetch (cap ${MAX_NEW_PER_RUN})`);
 
   const rows = [];
-  for (const slug of todo.slice(0, MAX_NEW_PER_RUN)) {
+  for (const slug of todo.slice(0, Math.min(MAX_NEW_PER_RUN, room))) {
     if (stats.fetched) await sleep(REQUEST_DELAY_MS);
     stats.fetched++;
     let html;
@@ -130,10 +142,12 @@ export default async function collectRemoteLandersJobs() {
     const p = jobPostingFrom(String(html));
     if (!p?.title) {
       stats.noJobPosting++;
+      skip.add(slug, 3);
       continue;
     }
     if (!isDomainJob(p.title)) {
       stats.offDomain++;
+      skip.add(slug, 60);
       continue;
     }
     const row = await normalizeBasic({
@@ -151,6 +165,12 @@ export default async function collectRemoteLandersJobs() {
     });
     if (!isUsJob(row)) {
       stats.nonUs++;
+      skip.add(slug, 60);
+      continue;
+    }
+    if (isTooOld(row.posted_date)) {
+      runStats.tooOld++;
+      skip.add(slug, 90);
       continue;
     }
     stats.processed++;
@@ -168,7 +188,8 @@ export default async function collectRemoteLandersJobs() {
   console.table(stats);
   console.log("==========================================\n");
 
-  return { saved: stats.saved, failed: stats.failed };
+  // Stored jobs still in the sitemap count as saved; they are never re-read.
+  return { saved: stats.saved + stats.alreadyStored, failed: stats.failed };
 }
 
 runCollector(import.meta.url, collectRemoteLandersJobs);

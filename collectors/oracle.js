@@ -8,7 +8,10 @@ import { normalizeOracle } from "./normalize/normalizeOracle.js";
 import companies from "./config/oracleCompanies.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
-import { saveJobs as saveJobRows, deactivateWhere } from "../processors/saveJobs.js";
+import { saveJobs as saveJobRows, deactivateWhere, confirmStored } from "../processors/saveJobs.js";
+import { companyName } from "../processors/companyNames.js";
+import { isTooOld } from "../processors/freshness.js";
+import { runStats } from "../processors/runStats.js";
 
 dotenv.config({ path: ".env" });
 
@@ -125,6 +128,8 @@ async function fetchAllListings(tenantBase, siteNumber) {
 
     offset += PAGE_SIZE;
     if (all.length >= total || listings.length < PAGE_SIZE) break;
+    // Newest first, so everything after a too old one is too old as well.
+    if (isTooOld(listings.at(-1).PostedDate)) break;
   }
 
   return all;
@@ -188,26 +193,36 @@ async function run() {
 
       // The requisitions list only returns currently-posted reqs, so no
       // freshness pre-filter is needed -- same convention as Workday.
+      const wanted = listings.filter((listing) => {
+        if (!isDomainJob(listing.Title)) {
+          stats.offDomain = (stats.offDomain || 0) + 1;
+          return false;
+        }
+        // Country is already reliable on the list row -- skip the
+        // detail fetch entirely for obviously non-US reqs rather than
+        // paying for it and then discarding the result.
+        const listCountry = (listing.PrimaryLocationCountry || "").toUpperCase();
+        if (listCountry && listCountry !== "US") {
+          stats.nonUs++;
+          return false;
+        }
+        if (isTooOld(listing.PostedDate)) {
+          runStats.tooOld++;
+          return false;
+        }
+        return true;
+      });
+      // Stored jobs only need confirming; the details of the rest are read.
+      const known = await confirmStored("oracle", wanted.map((l) => `${company}:${l.Id}`));
+      stats.known = (stats.known || 0) + known.size;
+      const toRead = wanted.filter((l) => !known.has(`${company}:${l.Id}`));
+
       const normalized = [];
       let idx = 0;
       await Promise.all(
-        Array.from({ length: Math.min(DETAIL_CONCURRENCY, listings.length) }, async () => {
-          while (idx < listings.length) {
-            const listing = listings[idx++];
-            if (!isDomainJob(listing.Title)) {
-              stats.offDomain = (stats.offDomain || 0) + 1;
-              continue;
-            }
-
-            // Country is already reliable on the list row -- skip the
-            // detail fetch entirely for obviously non-US reqs rather than
-            // paying for it and then discarding the result.
-            const listCountry = (listing.PrimaryLocationCountry || "").toUpperCase();
-            if (listCountry && listCountry !== "US") {
-              stats.nonUs++;
-              continue;
-            }
-
+        Array.from({ length: Math.min(DETAIL_CONCURRENCY, toRead.length) }, async () => {
+          while (idx < toRead.length) {
+            const listing = toRead[idx++];
             const detail = await fetchJobDetails(tenantBase, siteNumber, listing.Id);
             if (!detail) {
               stats.failed++;

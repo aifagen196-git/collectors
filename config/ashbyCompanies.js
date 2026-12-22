@@ -31,8 +31,6 @@ const companies = [
   "aim", // 8
   "airapps", // 25
   "airbyte", // 7
-  "airgoods", // 1
-  "airtable", // 0
   "airwallex", // 56
   "ajax", // 3
   "aka", // 1
@@ -42,7 +40,6 @@ const companies = [
   "allarahealth", // 2
   "allen-control-systems", // 7
   "allium", // 5
-  "alloy", // 1
   "alpacahealth", // 7
   "altana", // 20
   "amplify", // 12
@@ -72,7 +69,6 @@ const companies = [
   "assured", // 23
   "astra", // 2
   "astronomer", // 5
-  "ateam", // 1
   "atg", // 5
   "atlan", // 1
   "atlas", // 1
@@ -87,7 +83,6 @@ const companies = [
   "authzed", // 5
   "autoscience", // 5
   "ava-labs", // 3
-  "axiom", // 0
   "axle-health", // 6
   "base-power", // 56
   "basecamp-research", // 3
@@ -172,7 +167,6 @@ const companies = [
   "cube", // 1
   "cuesta-partners", // 3
   "curri", // 8
-  "cursor", // 15
   "cuspai", // 1
   "cyberhaven", // 6
   "cylake-inc", // 8
@@ -180,7 +174,6 @@ const companies = [
   "dailypay", // 1
   "dakota", // 2
   "dandy", // 5
-  "dapster", // 3
   "darwin", // 1
   "datafold", // 1
   "datologyai", // 8
@@ -234,7 +227,6 @@ const companies = [
   "exegy", // 3
   "expensify", // 1
   "extend", // 3
-  "f7d8749a-72d6-407c-bf98-292ea630c73a", // 298
   "factory", // 21
   "fathom", // 1
   "feathery", // 0
@@ -289,9 +281,7 @@ const companies = [
   "goody", // 2
   "goteleport", // 11
   "govsignals", // 1
-  "gradient", // 0
   "granted", // 4
-  "graphite", // 0
   "gravity", // 0
   "greenlight", // 0
   "greptile", // 2
@@ -455,7 +445,6 @@ const companies = [
   "nango", // 1
   "nash", // 6
   "nectar", // 10
-  "nectar-social", // 10
   "nerdwallet", // 11
   "netboxlabs", // 3
   "netic", // 16
@@ -601,7 +590,6 @@ const companies = [
   "runway", // 2
   "rwazi", // 5
   "rxvantage", // 2
-  "ryvn", // 1
   "sailorhealth", // 4
   "salmon-group", // 2
   "sandboxaq", // 16
@@ -729,7 +717,6 @@ const companies = [
   "truelogic", // 4
   "truemed", // 4
   "trulioo", // 1
-  "trychroma", // 1
   "turbopuffer", // 2
   "turnkey", // 7
   "uforce", // 5
@@ -785,6 +772,8 @@ const companies = [
   "zello", // 2
   "zenjob", // 0
   "zeromatter", // 16
+  "kraken.com", // 22 (moved here from Lever)
+  "buildops", // 10 (moved here from Greenhouse)
   "zip", // 22
   "zyphra", // 8
 ];
