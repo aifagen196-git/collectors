@@ -199,6 +199,14 @@ test("makeRoom hides the oldest until enough places are free, and no recent job"
   assert.ok(Date.now() - Date.parse(kept) >= 20.9 * 864e5);
 });
 
+test("hiding goes through all pages, each job once", async () => {
+  const source = fresh();
+  for (let i = 0; i < 2300; i++) stored({ source, source_job_id: `m${i}`, last_seen: daysAgo(3) });
+  const r = await S.deactivateWhere((q) => q.eq("source", source).lt("last_seen", daysAgo(1)));
+  assert.deepEqual(r, { done: 2300, error: null });
+  assert.equal(db.jobs.filter((j) => j.is_active).length, 0);
+});
+
 test("makeRoom with room to spare only drops what the website no longer shows", async () => {
   fresh();
   stored({ source_job_id: "ok", posted_date: daysAgo(170) });

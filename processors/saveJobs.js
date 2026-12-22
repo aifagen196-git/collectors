@@ -460,16 +460,16 @@ export async function deactivateWhere(filter) {
   }
   const sb = getSupabase();
   let done = 0;
-  let before = null;
+  const handled = new Set();
   for (;;) {
     const { data, error } = await filter(
       sb.from("jobs").select("id").eq("is_active", true),
     ).limit(DEACTIVATE_PAGE);
     if (error) return { done, error: error.message };
     if (!data?.length) return { done, error: null };
-    // The same page again means the updates aren't landing; don't loop.
-    if (data[0].id === before) return { done, error: "hidden jobs came back unchanged" };
-    before = data[0].id;
+    // Jobs already hidden coming back means the updates aren't landing.
+    if (data.some((d) => handled.has(d.id))) return { done, error: "hidden jobs came back unchanged" };
+    for (const d of data) handled.add(d.id);
 
     const r = await updateIds(data.map((d) => d.id));
     done += r.done;
