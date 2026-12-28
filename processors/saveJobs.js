@@ -12,6 +12,7 @@ import { isTooOld, postedCutoff } from "./freshness.js";
 import { runStats } from "./runStats.js";
 import { companyName } from "./companyNames.js";
 import { plainText } from "./plainText.js";
+import { readStored } from "./readStored.js";
 
 /**
  * Of the given source_job_ids, which does this source ALREADY have stored
@@ -216,33 +217,25 @@ export function storedJobs(source) {
 }
 
 async function loadStored(source) {
-  const sb = getSupabase();
-  const map = new Map();
-  let last = null;
-  for (;;) {
-    let q = sb
-      .from("jobs")
-      .select("id, source_job_id, company, is_active, last_seen, posted_date, created_at")
-      .eq("source", source);
-    if (last) q = q.gt("id", last);
-    const { data, error } = await q.order("id").limit(1000);
-    if (error) {
-      console.error(`⚠ stored-job lookup failed for ${source}: ${error.message}`);
-      return null;
-    }
-    for (const r of data) {
-      map.set(String(r.source_job_id), {
-        id: r.id,
-        company: r.company,
-        active: r.is_active,
-        seen: Date.parse(r.last_seen) || 0,
-        posted: r.posted_date,
-        created: r.created_at,
-      });
-    }
-    if (data.length < 1000) return map;
-    last = data[data.length - 1].id;
+  let rows;
+  try {
+    rows = await readStored(source, "id, source_job_id, company, is_active, last_seen, posted_date, created_at");
+  } catch (err) {
+    console.error(`⚠ stored-job lookup failed for ${source}: ${err.message}`);
+    return null;
   }
+  const map = new Map();
+  for (const r of rows) {
+    map.set(String(r.source_job_id), {
+      id: r.id,
+      company: r.company,
+      active: r.is_active,
+      seen: Date.parse(r.last_seen) || 0,
+      posted: r.posted_date,
+      created: r.created_at,
+    });
+  }
+  return map;
 }
 
 const confirmedLately = (held) => held.active && Date.now() - held.seen < REFRESH_HOURS * HOUR;
@@ -380,22 +373,12 @@ export async function deactivateMissing(source, listedIds, skipCompanies = new S
     console.log(`🪦 ${gone.size} ${source} board(s) failing for ${BOARD_GONE_DAYS}+ days, hiding their jobs: ${[...gone].join(", ")}`);
     skipCompanies = new Set([...skipCompanies].filter((c) => !gone.has(c)));
   }
-  const live = [];
-  const PAGE = 1000;
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await sb
-      .from("jobs")
-      .select("id, source_job_id, company, last_seen, posted_date")
-      .eq("source", source)
-      .eq("is_active", true)
-      .order("id")
-      .range(from, from + PAGE - 1);
-    if (error) {
-      console.error(`⚠ Deactivation lookup failed: ${error.message}`);
-      return 0;
-    }
-    live.push(...data);
-    if (data.length < PAGE) break;
+  let live;
+  try {
+    live = await readStored(source, "id, source_job_id, company, last_seen, posted_date", (q) => q.eq("is_active", true));
+  } catch (err) {
+    console.error(`⚠ Deactivation lookup failed: ${err.message}`);
+    return 0;
   }
 
   await confirmListed(source, live.filter((r) => listedIds.has(String(r.source_job_id))));

@@ -18,7 +18,7 @@ let n = 0;
 const fresh = () => {
   db.jobs.length = 0;
   db.calls.length = 0;
-  db.failReads = false;
+  db.failReads = 0;
   Object.assign(runStats, { unchanged: 0, tooOld: 0, full: 0 });
   delete process.env.JOB_POSTED_CUTOFF;
   return `src${++n}`;
@@ -179,10 +179,24 @@ test("jobs still on their board are confirmed before the 10-day cleanup takes th
 test("if the stored jobs can't be read in one go, each job is still looked up", async () => {
   const source = fresh();
   stored({ source, source_job_id: "a", last_seen: hoursAgo(1) });
-  db.failReads = true;
+  db.failReads = Infinity;
   await S.saveJobs([job("a", { source }), job("b", { source })]);
   assert.equal(runStats.unchanged, 1);
   assert.ok(find(source, "b"));
+});
+
+test("a busy database is asked again, so stored jobs are not taken for new ones", async () => {
+  const source = fresh();
+  stored({ source, source_job_id: "a", last_seen: hoursAgo(1) });
+  db.failReads = 3;
+  assert.deepEqual([...(await S.confirmStored(source, ["a", "b"]))], ["a"]);
+});
+
+test("stored jobs are read through all pages, each once, whatever their ids look like", async () => {
+  const source = fresh();
+  for (let i = 0; i < 1250; i++) stored({ source, source_job_id: i % 3 ? `r_${i}/x,y "z"` : String(i) });
+  stored({ source: "other", source_job_id: "5" });
+  assert.equal((await S.storedJobs(source)).size, 1250);
 });
 
 test("makeRoom hides the oldest until enough places are free, and no recent job", async () => {

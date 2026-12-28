@@ -8,6 +8,7 @@ import { saveJobs, deactivateMissing, roomForJobs } from "../processors/saveJobs
 import { isTooOld } from "../processors/freshness.js";
 import { runStats } from "../processors/runStats.js";
 import { skipList } from "../processors/skipList.js";
+import { readStored } from "../processors/readStored.js";
 import normalizeCompany from "../processors/companyNormalizer.js";
 import {
   resolveCompanyName,
@@ -94,26 +95,16 @@ async function fetchJobDetails(company, jobId) {
 // whether it is in the US by its stored fields (set from the full description
 // when it was saved). Lets a run skip the detail fetch for jobs it already has.
 async function loadStored() {
-  const stored = new Map();
-  const sb = getSupabase();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb
-      .from("jobs")
-      .select("source_job_id, is_active, location, country, is_remote_us, posted_date")
-      .eq("source", "greenhouse")
-      .order("id")
-      .range(from, from + 999);
-    if (error) {
-      // Without it every IT job gets its details fetched: slower, still right.
-      console.error(`⚠ Stored-job lookup failed: ${error.message}`);
-      return new Map();
-    }
-    for (const r of data) {
-      stored.set(String(r.source_job_id), { active: r.is_active, us: isUsJob(r), posted: Date.parse(r.posted_date) });
-    }
-    if (data.length < 1000) break;
+  try {
+    const rows = await readStored("greenhouse", "source_job_id, is_active, location, country, is_remote_us, posted_date");
+    return new Map(
+      rows.map((r) => [String(r.source_job_id), { active: r.is_active, us: isUsJob(r), posted: Date.parse(r.posted_date) }]),
+    );
+  } catch (err) {
+    // Without it every IT job gets its details fetched: slower, still right.
+    console.error(`⚠ Stored-job lookup failed: ${err.message}`);
+    return new Map();
   }
-  return stored;
 }
 
 // Until 2026-12-22 the date of the last edit was stored as the posting date.

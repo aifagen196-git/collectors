@@ -2,8 +2,9 @@
 // code makes, from memory. Nothing here reaches the network.
 process.env.SUPABASE_URL = "http://fake.invalid";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "fake";
+process.env.STORED_RETRY_MS = "1";
 
-export const db = { jobs: [], collector_runs: [], collector_board_failures: [], calls: [], failReads: false };
+export const db = { jobs: [], collector_runs: [], collector_board_failures: [], calls: [], failReads: 0 }; // failReads: how many page reads in a row time out
 let nextId = 1;
 const id = () => `id-${String(nextId++).padStart(6, "0")}`;
 
@@ -54,7 +55,8 @@ globalThis.fetch = async (input, init = {}) => {
     new Response(method === "HEAD" ? null : JSON.stringify(body), {
       status, headers: { "content-type": "application/json", ...extra },
     });
-  if (db.failReads && method === "GET" && url.searchParams.get("limit") === "1000") {
+  if (db.failReads > 0 && method === "GET" && url.searchParams.get("limit") === "500") {
+    db.failReads--;
     return reply({ message: "canceling statement due to statement timeout" }, {}, 500);
   }
 

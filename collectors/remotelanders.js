@@ -1,5 +1,5 @@
 import axios from "axios";
-import { runCollector, getSupabase } from "./runtime.js";
+import { runCollector } from "./runtime.js";
 import { normalizeBasic } from "./normalize/normalizeBasic.js";
 import { isUsJob } from "./lib/isUsJob.js";
 import { isDomainJob } from "./lib/isDomainJob.js";
@@ -7,6 +7,7 @@ import { saveJobs, deactivateMissing, roomForJobs } from "../processors/saveJobs
 import { isTooOld } from "../processors/freshness.js";
 import { runStats } from "../processors/runStats.js";
 import { skipList } from "../processors/skipList.js";
+import { readStored } from "../processors/readStored.js";
 
 // Remote Landers (remotelanders.com), a remote-jobs board. No API for us:
 // robots.txt disallows /api/ and filtered searches, but allows the job pages
@@ -43,19 +44,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const slugOf = (url) => url.split("/remote-jobs/")[1]?.replace(/\/$/, "") || "";
 
 async function storedIds() {
-  const ids = new Set();
-  const sb = getSupabase();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb
-      .from("jobs")
-      .select("source_job_id")
-      .eq("source", "remotelanders")
-      .eq("is_active", true)
-      .range(from, from + 999);
-    if (error) throw new Error(`stored-id lookup failed: ${error.message}`);
-    for (const r of data) ids.add(r.source_job_id);
-    if (data.length < 1000) return ids;
-  }
+  const rows = await readStored("remotelanders", "source_job_id", (q) => q.eq("is_active", true));
+  return new Set(rows.map((r) => r.source_job_id));
 }
 
 function jobPostingFrom(html) {

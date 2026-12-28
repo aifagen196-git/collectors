@@ -3,7 +3,6 @@ import { withRunLog } from "./runLog.js";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
-import { createClient } from "@supabase/supabase-js";
 import { normalizeWorkday } from "./normalize/normalizeWorkday.js";
 import companies from "./config/workdayCompanies.js";
 import { isUsJob, usFromLocation } from "./lib/isUsJob.js";
@@ -11,15 +10,11 @@ import { isDomainJob } from "./lib/isDomainJob.js";
 import { saveJobs as saveJobRows, deactivateWhere, confirmStored, withinRoom } from "../processors/saveJobs.js";
 import { companyName } from "../processors/companyNames.js";
 import { skipList } from "../processors/skipList.js";
+import { readStored } from "../processors/readStored.js";
 import { isTooOld } from "../processors/freshness.js";
 import { runStats } from "../processors/runStats.js";
 
 dotenv.config({ path: ".env" });
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-);
 
 // =============================================
 // CONFIG
@@ -315,22 +310,16 @@ const VAGUE = /^\d+ locations\b/i;
 async function storedByLink() {
   const links = new Map();
   const vague = new Set();
-  let last = null;
-  for (;;) {
-    let q = supabase.from("jobs").select("id, source_job_id, apply_url, location").eq("source", "workday");
-    if (last) q = q.gt("id", last);
-    const { data, error } = await q.order("id").limit(1000);
-    if (error) {
-      console.error(`⚠ stored-link lookup failed, reading every page: ${error.message}`);
-      return { links: new Map(), vague };
-    }
-    for (const r of data) {
+  try {
+    for (const r of await readStored("workday", "source_job_id, apply_url, location")) {
       links.set(r.apply_url, r.source_job_id);
       if (VAGUE.test(r.location || "")) vague.add(r.apply_url);
     }
-    if (data.length < 1000) return { links, vague };
-    last = data[data.length - 1].id;
+  } catch (err) {
+    console.error(`⚠ stored-link lookup failed, reading every page: ${err.message}`);
+    return { links: new Map(), vague: new Set() };
   }
+  return { links, vague };
 }
 
 // =============================================
