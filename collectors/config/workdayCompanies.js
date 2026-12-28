@@ -132,6 +132,9 @@ const companies = [
   { company: "gartner", host: "wd5", siteId: "EXT", name: "Gartner" }, // ~801, 5/100
   // Added 2026-12-15 (IT services prime; found from its careers page).
   { company: "genpact", host: "wd108", siteId: "External_Careers", name: "Genpact" }, // ~1,996, 6/100
+  // Added 2026-12-29: its public site, named in Workday's robots.txt. Was read
+  // through iCIMS (icimsCompanies.js) until that went down on 2026-12-17.
+  { company: "spgi", host: "wd5", siteId: "SPGI_Careers", name: "S&P Global" }, // ~384
 ];
 
 export default companies;

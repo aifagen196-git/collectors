@@ -15,6 +15,12 @@
 // one here expecting it to work; verifyIcimsBoards.js will reject it.
 //
 // Verified live 2026-08-05.
+//
+// iCIMS took all its products offline on 2026-12-17 after a security incident
+// at a supplier, so every site here stopped answering that day. Garmin and Aon
+// put up a notice at another address meanwhile. Don't remove boards for that:
+// they are read again as soon as iCIMS is back. S&P Global is in
+// workdayCompanies.js, where its jobs come from.
 
 const companies = [
   { company: "Foot Locker", host: "careers.footlocker.com" },
@@ -26,7 +32,6 @@ const companies = [
   { company: "DISH Network", host: "jobs.dish.com" }, // 771, 524 US IT
   { company: "AMD", host: "careers.amd.com" }, // 1,219, 297 US IT
   { company: "Garmin", host: "careers.garmin.com" }, // 420, 239 US IT
-  { company: "S&P Global", host: "careers.spglobal.com" }, // 376, 36 US IT
   { company: "Exelon", host: "careers.exeloncorp.com" }, // 113, 42 US IT
   { company: "Keysight", host: "careers.keysight.com" }, // 787, 131 US IT
   { company: "Aon", host: "jobs.aon.com" }, // 1,002, 19 US IT
