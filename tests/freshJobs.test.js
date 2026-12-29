@@ -7,6 +7,7 @@ import { db, stored, job, daysAgo, hoursAgo } from "./fakeDb.mjs";
 
 process.env.MAX_TOTAL_JOBS = "20";
 process.env.FREE_PLACES = "5";
+process.env.ESTIMATE_MARGIN = "3";
 process.env.ROOM_RECOUNT_MS = "0"; // tests change the table between saves
 const S = await import("../processors/saveJobs.js");
 const { runStats } = await import("../processors/runStats.js");
@@ -19,6 +20,7 @@ const fresh = () => {
   db.jobs.length = 0;
   db.calls.length = 0;
   db.failReads = 0;
+  db.failCounts = [];
   Object.assign(runStats, { unchanged: 0, tooOld: 0, full: 0 });
   delete process.env.JOB_POSTED_CUTOFF;
   return `src${++n}`;
@@ -90,6 +92,20 @@ test("pages are only opened for jobs that would get a place", async () => {
   for (let i = 0; i < 18; i++) stored({ source: "other", source_job_id: `o${i}` });
   assert.deepEqual(await S.withinRoom(["a", "b", "c", "d", "e"]), ["a", "b"]);
   assert.equal(runStats.full, 3);
+});
+
+test("a count the database is too busy for doesn't make the table look full", async () => {
+  const source = fresh();
+  for (let i = 0; i < 10; i++) stored({ source: "other", source_job_id: `o${i}` });
+  db.failCounts = ["exact"];
+  assert.equal(await S.roomForJobs(), 7); // 20 places, 10 taken, 3 kept back
+  await S.saveJobs([job("a", { source }), job("b", { source })]);
+  assert.equal(db.jobs.filter((r) => r.source === source).length, 2);
+  assert.equal(runStats.full, 0);
+  for (let i = 0; i < 6; i++) stored({ source: "other", source_job_id: `m${i}` });
+  assert.equal(await S.roomForJobs(), 0); // 18 taken: never past the limit
+  db.failCounts = ["exact", "planned"];
+  assert.equal(await S.roomForJobs(), 0);
 });
 
 test("a full table still updates the jobs it has", async () => {

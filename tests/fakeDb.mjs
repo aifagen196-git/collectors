@@ -4,7 +4,7 @@ process.env.SUPABASE_URL = "http://fake.invalid";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "fake";
 process.env.STORED_RETRY_MS = "1";
 
-export const db = { jobs: [], collector_runs: [], collector_board_failures: [], calls: [], failReads: 0 }; // failReads: how many page reads in a row time out
+export const db = { jobs: [], collector_runs: [], collector_board_failures: [], calls: [], failReads: 0, failCounts: [] }; // failReads: how many page reads in a row time out; failCounts: kinds of count that do ("exact", "planned")
 let nextId = 1;
 const id = () => `id-${String(nextId++).padStart(6, "0")}`;
 
@@ -59,6 +59,9 @@ globalThis.fetch = async (input, init = {}) => {
     db.failReads--;
     return reply({ message: "canceling statement due to statement timeout" }, {}, 500);
   }
+
+  const counting = headers.get("prefer")?.match(/count=(\w+)/)?.[1];
+  if (method === "HEAD" && db.failCounts.includes(counting)) return reply(null, {}, 500);
 
   const rows = db[table];
   const skip = new Set(["select", "order", "limit", "offset", "on_conflict", "columns"]);

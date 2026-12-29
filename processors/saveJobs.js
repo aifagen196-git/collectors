@@ -474,16 +474,29 @@ const RECOUNT_MS = Number(process.env.ROOM_RECOUNT_MS || 60_000);
 let room = 0; // jobs that may still be added
 let countedAt = -Infinity;
 
-/** How many more jobs may be added to the table right now. */
+// Places kept free when only the database's estimate is known. It was 22 off
+// at 54,204 jobs, and can lag a little while a run is adding.
+const ESTIMATE_MARGIN = Number(process.env.ESTIMATE_MARGIN || 500);
+
+/**
+ * How many more jobs may be added to the table right now.
+ *
+ * Counting exactly reads the whole table: 5 seconds on a quiet database, and
+ * cancelled after 8 while other collectors are saving. That used to be taken
+ * for "no room": on 2026-12-29 30 of 67 counts were cancelled, and Eightfold
+ * and Radancy added nothing while hundreds of places were free. The database's
+ * own estimate reads nothing, so it answers however busy things are.
+ */
 export async function roomForJobs() {
-  const { count, error } = await getSupabase()
-    .from("jobs")
-    .select("id", { count: "exact", head: true });
-  if (error || count === null) {
-    console.error(`⚠ couldn't count stored jobs, adding none for now: ${error?.message || "no count"}`);
-    return 0;
+  const ask = (count) => getSupabase().from("jobs").select("id", { count, head: true });
+  const exact = await ask("exact");
+  if (!exact.error && exact.count !== null) return Math.max(0, MAX_TOTAL_JOBS - exact.count);
+  const estimate = await ask("planned");
+  if (!estimate.error && estimate.count !== null) {
+    return Math.max(0, MAX_TOTAL_JOBS - ESTIMATE_MARGIN - estimate.count);
   }
-  return Math.max(0, MAX_TOTAL_JOBS - count);
+  console.error(`⚠ couldn't count stored jobs, adding none for now: ${estimate.error?.message || "no count"}`);
+  return 0;
 }
 
 async function placesLeft(needed) {

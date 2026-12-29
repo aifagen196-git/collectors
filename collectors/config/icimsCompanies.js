@@ -16,9 +16,11 @@
 //
 // Verified live 2026-08-05.
 //
-// iCIMS took all its products offline on 2026-12-17 after a security incident
-// at a supplier, so every site here stopped answering that day. Garmin and Aon
-// put up a notice at another address meanwhile. Don't remove boards for that:
+// iCIMS took all its products offline on 2026-12-17 after somebody got into
+// its network, so every site here stopped answering that day. On 2026-12-28 it
+// said customers come back in waves over several days, starting no earlier than
+// the first days of January 2027 (statuspage.icims.com). Garmin, Aon and DISH
+// send visitors to another address meanwhile. Don't remove boards for that:
 // they are read again as soon as iCIMS is back. S&P Global is in
 // workdayCompanies.js, where its jobs come from.
 
